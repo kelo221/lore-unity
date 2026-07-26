@@ -174,8 +174,7 @@ namespace LoreVcs.Unity.Editor.UI
         public bool Reachable => State != LoreConnectionState.Unreachable;
         public bool Authenticated =>
             State == LoreConnectionState.AuthenticatedUnauthorized ||
-            (State == LoreConnectionState.Ready &&
-             !string.IsNullOrWhiteSpace(UserId));
+            State == LoreConnectionState.Ready;
     }
 
     internal sealed class LoreRemoteRepository

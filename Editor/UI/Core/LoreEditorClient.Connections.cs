@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using LoreVcs.Types;
 using LoreVcs.Types.Args;
@@ -393,7 +394,19 @@ namespace LoreVcs.Unity.Editor.UI
                     if (string.IsNullOrWhiteSpace(authUrl))
                         authUrl = LoreAuthEndpointCache.Get(endpoint);
                     if (string.IsNullOrWhiteSpace(authUrl))
-                        return;
+                    {
+                        throw new LoreOperationException(
+                            "Lore could not determine which authentication " +
+                            "broker to log out. Test the connection or sign in " +
+                            "again, then retry logout.",
+                            new InvalidOperationException(
+                                "No unambiguous broker identity or cached " +
+                                "broker endpoint was available."),
+                            0,
+                            0,
+                            Array.Empty<string>(),
+                            correlationId);
+                    }
 
                     using var globals = AuthGlobals(correlationId);
                     using var args = new LoreAuthLogoutArgs { AuthUrl = authUrl };
@@ -706,11 +719,31 @@ namespace LoreVcs.Unity.Editor.UI
             var domains = identity.AuthorizedDomains.Split(',');
             for (var i = 0; i < domains.Length; i++)
             {
-                var domain = domains[i].Trim().TrimStart('*').TrimStart('.');
+                var pattern = domains[i].Trim().TrimEnd('.');
+                var wildcard = pattern.StartsWith(
+                    "*.",
+                    StringComparison.Ordinal);
+                var domain = wildcard
+                    ? pattern.Substring(2)
+                    : pattern.TrimStart('.');
                 if (string.IsNullOrWhiteSpace(domain))
                     continue;
-                if (string.Equals(uri.Host, domain, StringComparison.OrdinalIgnoreCase) ||
-                    uri.Host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase))
+                if (wildcard)
+                {
+                    if (uri.Host.EndsWith(
+                        "." + domain,
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+                else if (string.Equals(
+                             uri.Host,
+                             domain,
+                             StringComparison.OrdinalIgnoreCase) ||
+                         uri.Host.EndsWith(
+                             "." + domain,
+                             StringComparison.OrdinalIgnoreCase))
                 {
                     return true;
                 }
@@ -773,9 +806,14 @@ namespace LoreVcs.Unity.Editor.UI
             try
             {
                 var connect = client.ConnectAsync(uri.Host, port);
+                using var timeout = new CancellationTokenSource();
+                var timeoutTask = Task.Delay(
+                    ConnectionTimeoutMilliseconds,
+                    timeout.Token);
                 var completed = await Task.WhenAny(
                     connect,
-                    Task.Delay(ConnectionTimeoutMilliseconds));
+                    timeoutTask);
+                timeout.Cancel();
                 if (completed != connect)
                     return false;
                 await connect;

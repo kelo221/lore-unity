@@ -298,6 +298,20 @@ namespace LoreVcs.Unity.Editor.Tests
             Assert.That(ready.BrokerHost, Is.EqualTo("broker.example"));
             Assert.That(ready.Message, Does.Contain("broker.example"));
             Assert.That(ready.Message, Does.Not.Contain("eyJ"));
+            Assert.That(ready.Authenticated, Is.True);
+            Assert.That(unauthorized.Authenticated, Is.True);
+
+            var readyWithoutIdentity = LoreConnectionClassifier.Classify(
+                endpoint,
+                true,
+                LoreRepositoryAuthorizationOutcome.Available,
+                new LoreAuthIdentityRecord
+                {
+                    AuthUrl = "ucs-auth://broker.example"
+                },
+                string.Empty,
+                "corr-ready-no-identity");
+            Assert.That(readyWithoutIdentity.Authenticated, Is.True);
         }
 
         [Test]
@@ -379,6 +393,11 @@ namespace LoreVcs.Unity.Editor.Tests
                 LoreEditorClient.AuthorizesEndpoint(
                     identity,
                     "lore://unrelated.example:41337"),
+                Is.False);
+            Assert.That(
+                LoreEditorClient.AuthorizesEndpoint(
+                    identity,
+                    "lore://studio.example:41337"),
                 Is.False);
         }
 
