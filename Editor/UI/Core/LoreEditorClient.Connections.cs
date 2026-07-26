@@ -57,7 +57,8 @@ namespace LoreVcs.Unity.Editor.UI
             LoreRepositoryAuthorizationOutcome authorization,
             LoreAuthIdentityRecord identity,
             string userName,
-            string correlationId)
+            string correlationId,
+            bool hasAuthenticationIdentity = false)
         {
             var brokerUrl = identity?.AuthUrl ?? string.Empty;
             var result = new LoreConnectionResult
@@ -98,7 +99,7 @@ namespace LoreVcs.Unity.Editor.UI
                 return result;
             }
 
-            if (identity == null)
+            if (identity == null && !hasAuthenticationIdentity)
             {
                 result.State =
                     LoreConnectionState.ReachableAuthenticationNotConfigured;
@@ -108,10 +109,18 @@ namespace LoreVcs.Unity.Editor.UI
             }
 
             result.State = LoreConnectionState.Ready;
-            result.Message = string.IsNullOrWhiteSpace(result.UserName)
-                ? "Ready — authenticated." + BrokerSuffix(result.BrokerHost)
-                : "Ready — authenticated as " + result.UserName + "." +
-                  BrokerSuffix(result.BrokerHost);
+            if (identity == null)
+            {
+                result.Message =
+                    "Ready — repository access granted, but the active broker identity is ambiguous.";
+            }
+            else
+            {
+                result.Message = string.IsNullOrWhiteSpace(result.UserName)
+                    ? "Ready — authenticated." + BrokerSuffix(result.BrokerHost)
+                    : "Ready — authenticated as " + result.UserName + "." +
+                      BrokerSuffix(result.BrokerHost);
+            }
             return result;
         }
 
@@ -494,7 +503,8 @@ namespace LoreVcs.Unity.Editor.UI
                 authorization,
                 identity,
                 userName,
-                correlationId);
+                correlationId,
+                HasAuthenticationIdentity(identities, knownUserId));
         }
 
         private async Task<LoreRepositoryAuthorizationOutcome>
@@ -705,6 +715,28 @@ namespace LoreVcs.Unity.Editor.UI
             return candidateCount == 1 ? onlyCandidate : null;
         }
 
+        private static bool HasAuthenticationIdentity(
+            IReadOnlyList<LoreAuthIdentityRecord> identities,
+            string userId)
+        {
+            for (var i = 0; i < identities.Count; i++)
+            {
+                var identity = identities[i];
+                if (!string.IsNullOrWhiteSpace(identity.Resource))
+                    continue;
+                if (string.IsNullOrWhiteSpace(userId) ||
+                    string.Equals(
+                        identity.UserId,
+                        userId,
+                        StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         internal static bool AuthorizesEndpoint(
             LoreAuthIdentityRecord identity,
             string endpoint)
@@ -815,7 +847,16 @@ namespace LoreVcs.Unity.Editor.UI
                     timeoutTask);
                 timeout.Cancel();
                 if (completed != connect)
+                {
+                    client.Close();
+                    _ = connect.ContinueWith(
+                        task => { _ = task.Exception; },
+                        CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted |
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
                     return false;
+                }
                 await connect;
                 return client.Connected;
             }

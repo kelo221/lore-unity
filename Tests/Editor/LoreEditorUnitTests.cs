@@ -312,6 +312,22 @@ namespace LoreVcs.Unity.Editor.Tests
                 string.Empty,
                 "corr-ready-no-identity");
             Assert.That(readyWithoutIdentity.Authenticated, Is.True);
+
+            var readyWithAmbiguousIdentity =
+                LoreConnectionClassifier.Classify(
+                    endpoint,
+                    true,
+                    LoreRepositoryAuthorizationOutcome.Available,
+                    null,
+                    string.Empty,
+                    "corr-ready-ambiguous",
+                    true);
+            Assert.That(
+                readyWithAmbiguousIdentity.State,
+                Is.EqualTo(LoreConnectionState.Ready));
+            Assert.That(
+                readyWithAmbiguousIdentity.Message,
+                Does.Contain("ambiguous"));
         }
 
         [Test]
