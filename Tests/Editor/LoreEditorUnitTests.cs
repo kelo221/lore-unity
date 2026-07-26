@@ -415,6 +415,11 @@ namespace LoreVcs.Unity.Editor.Tests
                     identity,
                     "lore://studio.example:41337"),
                 Is.False);
+            Assert.That(
+                LoreEditorClient.AuthorizesEndpoint(
+                    identity,
+                    "lore://child.example.net:41337"),
+                Is.False);
         }
 
         [Test]

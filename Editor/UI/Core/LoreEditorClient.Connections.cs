@@ -772,9 +772,6 @@ namespace LoreVcs.Unity.Editor.UI
                 else if (string.Equals(
                              uri.Host,
                              domain,
-                             StringComparison.OrdinalIgnoreCase) ||
-                         uri.Host.EndsWith(
-                             "." + domain,
                              StringComparison.OrdinalIgnoreCase))
                 {
                     return true;
