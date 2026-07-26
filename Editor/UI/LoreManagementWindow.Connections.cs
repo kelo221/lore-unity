@@ -1,0 +1,277 @@
+using System.Collections.Generic;
+using System.IO;
+using UnityEditor;
+using UnityEngine.UIElements;
+
+namespace LoreVcs.Unity.Editor.UI
+{
+    public sealed partial class LoreManagementWindow
+    {
+        private readonly List<LoreServerProfile> profileItems =
+            new List<LoreServerProfile>();
+        private readonly List<LoreRemoteRepository> remoteRepositoryItems =
+            new List<LoreRemoteRepository>();
+        private ListView profilesList;
+        private MultiColumnListView remoteRepositoriesList;
+        private TextField profileName;
+        private TextField profileEndpoint;
+        private Label connectionSummary;
+        private TextField cloneUrl;
+        private TextField cloneDestination;
+        private LoreServerProfile selectedProfile;
+
+        private void BuildConnectionsTab()
+        {
+            var split = new TwoPaneSplitView(
+                0,
+                260f,
+                TwoPaneSplitViewOrientation.Horizontal);
+            profileItems.Clear();
+            profileItems.AddRange(settings.Data.Profiles);
+            profilesList = new ListView
+            {
+                itemsSource = profileItems,
+                selectionType = SelectionType.Single,
+                fixedItemHeight = 24f,
+                makeItem = CellLabel,
+                bindItem = (element, index) =>
+                    BindLabel(element, profileItems[index].Name)
+            };
+            profilesList.AddToClassList("lore-list");
+            profilesList.selectionChanged += selected =>
+            {
+                foreach (var value in selected)
+                {
+                    if (value is LoreServerProfile profile)
+                        SelectProfile(profile);
+                }
+            };
+            split.Add(profilesList);
+
+            var form = new ScrollView();
+            form.AddToClassList("lore-form");
+            form.Add(new Label("Server Profile") { name = "profile-title" });
+            profileName = new TextField("Name");
+            profileEndpoint = new TextField("Endpoint");
+            form.Add(profileName);
+            form.Add(profileEndpoint);
+            var profileActions = new VisualElement();
+            profileActions.AddToClassList("lore-toolbar");
+            profileActions.Add(new Button(SaveProfile) { text = "Save" });
+            profileActions.Add(new Button(NewProfile) { text = "New" });
+            profileActions.Add(new Button(RemoveProfile) { text = "Remove" });
+            form.Add(profileActions);
+
+            connectionSummary = new Label("Not tested.");
+            connectionSummary.AddToClassList("lore-notice");
+            form.Add(connectionSummary);
+            var authActions = new VisualElement();
+            authActions.AddToClassList("lore-toolbar");
+            authActions.Add(new Button(TestConnection) { text = "Test" });
+            authActions.Add(new Button(Login) { text = "Browser Login" });
+            authActions.Add(new Button(Logout) { text = "Logout" });
+            authActions.Add(new Button(ListRemoteRepositories)
+            {
+                text = "List Repositories"
+            });
+            form.Add(authActions);
+
+            remoteRepositoriesList = new MultiColumnListView
+            {
+                itemsSource = remoteRepositoryItems,
+                selectionType = SelectionType.Single,
+                fixedItemHeight = 22f
+            };
+            remoteRepositoriesList.style.height = 160f;
+            remoteRepositoriesList.columns.Add(new Column
+            {
+                title = "Repository",
+                stretchable = true,
+                makeCell = CellLabel,
+                bindCell = (element, index) =>
+                    BindLabel(element, remoteRepositoryItems[index].Name)
+            });
+            remoteRepositoriesList.columns.Add(new Column
+            {
+                title = "ID",
+                width = 110f,
+                makeCell = CellLabel,
+                bindCell = (element, index) =>
+                    BindLabel(element, ShortHash(remoteRepositoryItems[index].Id))
+            });
+            remoteRepositoriesList.selectionChanged += selected =>
+            {
+                foreach (var value in selected)
+                {
+                    if (value is LoreRemoteRepository repository)
+                    {
+                        cloneUrl.value =
+                            profileEndpoint.value.TrimEnd('/') + "/" + repository.Name;
+                    }
+                }
+            };
+            form.Add(remoteRepositoriesList);
+
+            cloneUrl = new TextField("Clone URL");
+            cloneDestination = new TextField("Destination");
+            form.Add(cloneUrl);
+            form.Add(cloneDestination);
+            var cloneActions = new VisualElement();
+            cloneActions.AddToClassList("lore-toolbar");
+            cloneActions.Add(new Button(BrowseCloneDestination) { text = "Browse..." });
+            cloneActions.Add(new Button(CloneRepository) { text = "Clone" });
+            form.Add(cloneActions);
+            form.Add(new Label(
+                "Profile names and endpoints are stored per user in EditorPrefs. " +
+                "Authentication tokens remain only in Lore's credential store."));
+
+            split.Add(form);
+            content.Add(split);
+
+            selectedProfile = settings.ActiveProfile;
+            SelectProfile(selectedProfile);
+            RestoreSelection<LoreServerProfile>(
+                profilesList,
+                selectedProfile?.Id,
+                item => item.Id);
+        }
+
+        private void SelectProfile(LoreServerProfile profile)
+        {
+            selectedProfile = profile;
+            profileName.value = profile?.Name ?? string.Empty;
+            profileEndpoint.value = profile?.Endpoint ?? string.Empty;
+            if (profile != null)
+                settings.SetActiveProfile(profile.Id);
+        }
+
+        private void NewProfile()
+        {
+            selectedProfile = null;
+            profileName.value = string.Empty;
+            profileEndpoint.value = string.Empty;
+            connectionSummary.text = "Enter a name and endpoint.";
+        }
+
+        private void SaveProfile()
+        {
+            if (string.IsNullOrWhiteSpace(profileEndpoint.value))
+                return;
+            settings.UpsertProfile(
+                selectedProfile?.Id,
+                profileName.value,
+                profileEndpoint.value);
+            selectedProfile = settings.ActiveProfile;
+            RebuildProfileList();
+        }
+
+        private void RemoveProfile()
+        {
+            if (selectedProfile == null ||
+                !EditorUtility.DisplayDialog(
+                    "Remove server profile?",
+                    $"Remove '{selectedProfile.Name}'? Lore credentials are not changed.",
+                    "Remove",
+                    "Cancel"))
+            {
+                return;
+            }
+            settings.RemoveProfile(selectedProfile.Id);
+            selectedProfile = settings.ActiveProfile;
+            RebuildProfileList();
+            SelectProfile(selectedProfile);
+        }
+
+        private void RebuildProfileList()
+        {
+            profileItems.Clear();
+            profileItems.AddRange(settings.Data.Profiles);
+            profilesList.Rebuild();
+            RestoreSelection<LoreServerProfile>(
+                profilesList,
+                selectedProfile?.Id,
+                item => item.Id);
+        }
+
+        private void TestConnection()
+        {
+            var endpoint = profileEndpoint.value;
+            if (string.IsNullOrWhiteSpace(endpoint))
+                return;
+            RunRead(
+                "Testing Lore connection",
+                () => client.TestConnectionAsync(endpoint),
+                state => connectionSummary.text = state.Message);
+        }
+
+        private void Login()
+        {
+            var endpoint = profileEndpoint.value;
+            if (string.IsNullOrWhiteSpace(endpoint))
+                return;
+            RunMutation(
+                "Authenticating with Lore",
+                async () =>
+                {
+                    var state = await client.LoginAsync(endpoint);
+                    connectionSummary.text = state.Message;
+                });
+        }
+
+        private void Logout()
+        {
+            var endpoint = profileEndpoint.value;
+            if (string.IsNullOrWhiteSpace(endpoint))
+                return;
+            RunMutation(
+                "Logging out of Lore",
+                () => client.LogoutAsync(endpoint),
+                () => connectionSummary.text = "Logged out.");
+        }
+
+        private void ListRemoteRepositories()
+        {
+            var endpoint = profileEndpoint.value;
+            if (string.IsNullOrWhiteSpace(endpoint))
+                return;
+            RunRead(
+                "Listing remote repositories",
+                () => client.ListRepositoriesAsync(endpoint),
+                result =>
+                {
+                    remoteRepositoryItems.Clear();
+                    remoteRepositoryItems.AddRange(result);
+                    remoteRepositoriesList.Rebuild();
+                    connectionSummary.text =
+                        $"{result.Count} repository/repositories available.";
+                });
+        }
+
+        private void BrowseCloneDestination()
+        {
+            var selected = EditorUtility.OpenFolderPanel(
+                "Select clone destination",
+                string.IsNullOrWhiteSpace(cloneDestination.value)
+                    ? Directory.GetParent(UnityEngine.Application.dataPath)?.FullName
+                    : cloneDestination.value,
+                string.Empty);
+            if (!string.IsNullOrWhiteSpace(selected))
+                cloneDestination.value = selected;
+        }
+
+        private void CloneRepository()
+        {
+            if (string.IsNullOrWhiteSpace(cloneUrl.value) ||
+                string.IsNullOrWhiteSpace(cloneDestination.value))
+            {
+                return;
+            }
+            var url = cloneUrl.value.Trim();
+            var destination = Path.GetFullPath(cloneDestination.value);
+            RunMutation(
+                "Cloning " + url,
+                () => client.CloneAsync(url, destination),
+                () => SetRepository(destination, true));
+        }
+    }
+}

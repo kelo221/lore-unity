@@ -1,6 +1,7 @@
 # Lore Editor SDK for Unity
 
-Editor-only Unity bindings for [Epic Games Lore](https://github.com/EpicGames/lore).
+Editor-only Unity bindings and management tools for
+[Epic Games Lore](https://github.com/EpicGames/lore).
 
 The package preserves the upstream `LoreVcs` namespaces and fluent API while
 isolating all managed and native code from Unity Players.
@@ -10,11 +11,34 @@ isolating all managed and native code from Unity Players.
 In Unity Package Manager, install:
 
 ```text
-https://github.com/kelo221/lore-unity.git#v0.1.0
+https://github.com/kelo221/lore-unity.git#v0.2.0
 ```
 
 Code using Lore must live in an Editor-only assembly and reference
 `LoreVcs.Unity.Editor`.
+
+## Lore Management Window
+
+Open **Window > Version Control > Lore** for the daily Lore workflow:
+
+- inspect changes and unified diffs, stage, unstage, reset, commit, sync, and push;
+- create, switch, archive, push, compare, and merge branches;
+- browse revision history and revision diffs;
+- acquire, inspect, and release file locks;
+- keep named per-user server profiles, authenticate in a browser, list remote
+  repositories, and clone working trees.
+
+Lore currently exposes no pull-request or code-review API. The package uses
+**Compare & Merge** and does not create incompatible pseudo-PR metadata. See
+Lore's [review tooling roadmap](https://epicgames.github.io/lore/roadmap/#web-client-and-code-review-tools).
+
+Profiles store only their name and endpoint in `EditorPrefs`. Credentials stay
+in Lore's credential store. The window never invokes the Lore CLI, changes
+server configuration, or manages the `loreserver` process.
+
+The UI assembly, `LoreVcs.Unity.Editor.UI`, auto-loads in the Editor and
+references the engine-free `LoreVcs.Unity.Editor` binding assembly. Neither is
+available to Player assemblies.
 
 ## Why generated source instead of LoreVcs.dll?
 
