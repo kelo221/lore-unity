@@ -106,16 +106,25 @@ namespace LoreVcs.Unity.Editor.Tests
         }
 
         [Test]
-        public void RejectsStaleOperationVersions()
+        public async Task RejectsReadsWhileMutationSessionIsActive()
         {
-            var guard = new LoreStaleOperationGuard();
-            var first = guard.Begin();
-            var second = guard.Begin();
+            var sessions = new LoreOperationSessionManager();
+            var mutation = await sessions.BeginMutationAsync(
+                temporaryRoot,
+                "mutation");
+            var rejectedRead = await sessions.BeginReadAsync(
+                temporaryRoot,
+                "read");
 
-            Assert.That(guard.IsCurrent(first), Is.False);
-            Assert.That(guard.IsCurrent(second), Is.True);
-            guard.Invalidate();
-            Assert.That(guard.IsCurrent(second), Is.False);
+            Assert.That(mutation, Is.Not.Null);
+            Assert.That(rejectedRead, Is.Null);
+            sessions.Complete(mutation);
+
+            var acceptedRead = await sessions.BeginReadAsync(
+                temporaryRoot,
+                "read");
+            Assert.That(acceptedRead, Is.Not.Null);
+            sessions.Complete(acceptedRead);
         }
 
         [Test]
@@ -167,13 +176,15 @@ namespace LoreVcs.Unity.Editor.Tests
                     window.SelectedTabForTests,
                     Is.EqualTo(LoreWindowTab.Connections));
 
-                window.RunMutationForTests(() => release.Task);
+                var mutation = window.RunMutationForTests(() => release.Task);
                 Assert.That(window.MutationActiveForTests, Is.True);
                 Assert.That(window.OperationAreaEnabledForTests, Is.False);
+                Assert.That(window.NavigationEnabledForTests, Is.False);
                 release.SetResult(true);
-                await Task.Yield();
+                await mutation;
                 Assert.That(window.MutationActiveForTests, Is.False);
                 Assert.That(window.OperationAreaEnabledForTests, Is.True);
+                Assert.That(window.NavigationEnabledForTests, Is.True);
             }
             finally
             {

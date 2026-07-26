@@ -11,11 +11,14 @@ namespace LoreVcs.Unity.Editor.UI
         private PopupField<string> compareSource;
         private PopupField<string> compareTarget;
         private MultiColumnListView comparisonList;
-        private LoreBranchComparison comparison;
+        private LoreMergePlan mergePlan;
         private TextField mergeMessage;
+        private Button mergeButton;
+        private Label comparisonSummary;
 
         private void BuildCompareMergeTab()
         {
+            InvalidateMergePlan();
             var notice = new VisualElement();
             notice.AddToClassList("lore-notice");
             notice.Add(new Label(
@@ -36,6 +39,8 @@ namespace LoreVcs.Unity.Editor.UI
                 : choices.Count > 0 ? choices[0] : string.Empty;
             compareSource = new PopupField<string>("Source", choices, source);
             compareTarget = new PopupField<string>("Target", choices, current);
+            compareSource.RegisterValueChangedCallback(_ => OnCompareSelectionChanged());
+            compareTarget.RegisterValueChangedCallback(_ => OnCompareSelectionChanged());
             var toolbar = new VisualElement();
             toolbar.AddToClassList("lore-toolbar");
             toolbar.Add(compareSource);
@@ -43,6 +48,9 @@ namespace LoreVcs.Unity.Editor.UI
             toolbar.Add(new Button(CompareBranches) { text = "Compare" });
             toolbar.Add(new Button(RefreshCompareBranches) { text = "Refresh branches" });
             content.Add(toolbar);
+
+            comparisonSummary = new Label("Compare branches to enable merging.");
+            content.Add(comparisonSummary);
 
             comparisonList = new MultiColumnListView
             {
@@ -89,7 +97,9 @@ namespace LoreVcs.Unity.Editor.UI
             mergeMessage = new TextField { label = "Merge message" };
             mergeMessage.AddToClassList("lore-grow");
             actions.Add(mergeMessage);
-            actions.Add(new Button(MergeComparedBranch) { text = "Merge..." });
+            mergeButton = new Button(MergeComparedBranch) { text = "Merge..." };
+            mergeButton.SetEnabled(false);
+            actions.Add(mergeButton);
             actions.Add(new Button(() => ResolveSelectedConflicts(true))
             {
                 text = "Mark Mine"
@@ -174,46 +184,85 @@ namespace LoreVcs.Unity.Editor.UI
             var repositoryPath = repositoryField.value;
             var source = compareSource.value;
             var target = compareTarget.value;
+            InvalidateMergePlan();
             RunRead(
                 $"Comparing {source} to {target}",
-                () => client.CompareBranchesAsync(repositoryPath, source, target),
-                result =>
+                () => mergePlanService.CreateAsync(
+                    repositoryPath,
+                    source,
+                    target),
+                plan =>
                 {
-                    comparison = result;
+                    if (!plan.MatchesSelection(
+                        repositoryPath,
+                        compareSource.value,
+                        compareTarget.value))
+                    {
+                        return;
+                    }
+
+                    mergePlan = plan;
                     comparisonItems.Clear();
-                    comparisonItems.AddRange(result.Conflicts);
-                    comparisonItems.AddRange(result.Changes);
+                    comparisonItems.AddRange(plan.Conflicts);
+                    comparisonItems.AddRange(plan.Changes);
                     comparisonList.Rebuild();
+                    comparisonSummary.text =
+                        $"Reviewed {plan.SourceBranch} ({ShortHash(plan.SourceHead)}) " +
+                        $"into {plan.TargetBranch} ({ShortHash(plan.TargetHead)}), " +
+                        $"generation {plan.ComparisonGenerationId}.";
+                    mergeButton.SetEnabled(true);
                 });
         }
 
         private void MergeComparedBranch()
         {
-            if (comparison == null)
+            var reviewedPlan = mergePlan;
+            if (reviewedPlan == null)
                 return;
-            var current = CurrentBranchName();
-            if (!string.Equals(compareTarget.value, current))
+            if (!reviewedPlan.MatchesSelection(
+                repositoryField.value,
+                compareSource.value,
+                compareTarget.value))
             {
+                InvalidateMergePlan();
                 ShowError(
-                    "Lore can only merge into the current branch.",
-                    $"Switch to '{compareTarget.value}' first, then compare again.");
+                    "Branch selection changed after comparison.",
+                    "Compare the selected source and target again before merging.");
                 return;
             }
             if (!EditorUtility.DisplayDialog(
                 "Merge branch?",
-                $"Merge '{compareSource.value}' into current branch '{current}'?",
+                $"Merge reviewed '{reviewedPlan.SourceBranch}' " +
+                $"({ShortHash(reviewedPlan.SourceHead)}) into " +
+                $"'{reviewedPlan.TargetBranch}' " +
+                $"({ShortHash(reviewedPlan.TargetHead)})?",
                 "Merge",
                 "Cancel"))
             {
                 return;
             }
-            var repositoryPath = repositoryField.value;
-            var source = compareSource.value;
             var message = mergeMessage.value;
             RunMutation(
-                "Merging " + source,
-                () => client.StartMergeAsync(repositoryPath, source, message),
+                "Revalidating and merging " + reviewedPlan.SourceBranch,
+                () => mergePlanService.ValidateAndMergeAsync(
+                    reviewedPlan,
+                    message),
                 CompareBranches);
+        }
+
+        private void InvalidateMergePlan()
+        {
+            mergePlan = null;
+            comparisonItems.Clear();
+            comparisonList?.Rebuild();
+            mergeButton?.SetEnabled(false);
+            if (comparisonSummary != null)
+                comparisonSummary.text = "Branch selection changed. Compare again.";
+        }
+
+        private void OnCompareSelectionChanged()
+        {
+            InvalidateMergePlan();
         }
 
         private List<string> SelectedConflictPaths()
@@ -292,6 +341,31 @@ namespace LoreVcs.Unity.Editor.UI
             return item is LoreBranchChangeItem change
                 ? change.Action + (change.AutoMerged ? " (auto)" : string.Empty)
                 : string.Empty;
+        }
+
+        internal bool HasMergePlanForTests => mergePlan != null;
+
+        internal void SetMergePlanForTests(LoreMergePlan plan)
+        {
+            mergePlan = plan;
+        }
+
+        internal void InvalidateMergePlanForTests()
+        {
+            InvalidateMergePlan();
+        }
+
+        internal void ChangeMergeSourceForTests(string source)
+        {
+            if (compareSource == null)
+                SelectTab(LoreWindowTab.CompareMerge);
+            if (!compareSource.choices.Contains(source))
+            {
+                var choices = new List<string>(compareSource.choices) { source };
+                compareSource.choices = choices;
+            }
+            compareSource.value = source;
+            OnCompareSelectionChanged();
         }
     }
 }

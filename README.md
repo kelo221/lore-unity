@@ -6,12 +6,17 @@ Editor-only Unity bindings and management tools for
 The package preserves the upstream `LoreVcs` namespaces and fluent API while
 isolating all managed and native code from Unity Players.
 
+> [!WARNING]
+> This package is **Preview/Experimental**. Lore is a pre-stable 0.x project;
+> use controlled projects, keep backups, and validate recovery workflows before
+> relying on it for production content.
+
 ## Install
 
 In Unity Package Manager, install:
 
 ```text
-https://github.com/kelo221/lore-unity.git#v0.2.0
+https://github.com/kelo221/lore-unity.git#v0.2.1
 ```
 
 Code using Lore must live in an Editor-only assembly and reference
