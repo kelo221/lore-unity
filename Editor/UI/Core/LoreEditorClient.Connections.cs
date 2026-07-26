@@ -392,8 +392,8 @@ namespace LoreVcs.Unity.Editor.UI
 
         public Task LogoutAsync(string endpoint)
         {
-            return ConvertErrorsAsync(() => RunMutationAsync(
-                "<auth:" + endpoint + ">",
+            return ConvertErrorsAsync(() => RunNamedMutationAsync(
+                "auth:" + endpoint,
                 async () =>
                 {
                     var correlationId = NewCorrelationId();

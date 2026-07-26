@@ -254,11 +254,24 @@ namespace LoreVcs.Unity.Editor.UI
             new ConcurrentDictionary<string, SemaphoreSlim>(
                 StringComparer.OrdinalIgnoreCase);
 
-        public async Task RunAsync(string repositoryPath, Func<Task> operation)
+        public Task RunAsync(string repositoryPath, Func<Task> operation)
         {
             var key = string.IsNullOrWhiteSpace(repositoryPath)
                 ? "<global>"
                 : Path.GetFullPath(repositoryPath);
+            return RunByKeyAsync(key, operation);
+        }
+
+        public Task RunNamedAsync(string mutationKey, Func<Task> operation)
+        {
+            var key = string.IsNullOrWhiteSpace(mutationKey)
+                ? "<global>"
+                : "<named:" + mutationKey.Trim() + ">";
+            return RunByKeyAsync(key, operation);
+        }
+
+        private async Task RunByKeyAsync(string key, Func<Task> operation)
+        {
             var gate = gates.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
             await gate.WaitAsync();
             try

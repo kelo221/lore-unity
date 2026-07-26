@@ -34,6 +34,13 @@ namespace LoreVcs.Unity.Editor.UI
             return MutationQueue.RunAsync(repositoryPath, operation);
         }
 
+        private static Task RunNamedMutationAsync(
+            string mutationKey,
+            Func<Task> operation)
+        {
+            return MutationQueue.RunNamedAsync(mutationKey, operation);
+        }
+
         private static async Task<T> ConvertErrorsAsync<T>(Func<Task<T>> operation)
         {
             try

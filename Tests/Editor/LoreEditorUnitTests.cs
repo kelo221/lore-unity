@@ -502,6 +502,15 @@ namespace LoreVcs.Unity.Editor.Tests
         }
 
         [Test]
+        public void AcceptsOpaqueNamedMutationKeys()
+        {
+            var queue = new LoreRepositoryMutationQueue();
+            Assert.DoesNotThrowAsync(() => queue.RunNamedAsync(
+                "auth:lore://server.example:41337",
+                () => Task.CompletedTask));
+        }
+
+        [Test]
         public async Task WindowReconstructsAndDisablesControlsDuringMutation()
         {
             LoreManagementWindow.ClientFactory = () => new FakeLoreEditorClient();
