@@ -559,9 +559,96 @@
 }
 
 .lore-onboarding-card {
-    width: 520px;
+    width: 600px;
     max-width: 100%;
-    padding: 14px;
+    padding: 16px;
+}
+
+.lore-onboarding-step-header {
+    min-height: 26px;
+    flex-direction: row;
+    align-items: center;
+    margin-top: 10px;
+    margin-bottom: 6px;
+}
+
+.lore-onboarding-step-number {
+    width: 22px;
+    height: 22px;
+    margin-right: 7px;
+    -unity-text-align: middle-center;
+    -unity-font-style: bold;
+    color: #ffffff;
+    background-color: var(--lore-accent-strong);
+    border-radius: 11px;
+}
+
+.lore-onboarding-step-title {
+    font-size: 12px;
+    -unity-font-style: bold;
+}
+
+.lore-onboarding-endpoint {
+    margin-left: 3px;
+    margin-top: 2px;
+    margin-bottom: 2px;
+    font-size: 10px;
+    color: var(--lore-muted);
+}
+
+.lore-onboarding-status {
+    min-height: 74px;
+    padding: 10px;
+    margin-bottom: 7px;
+    white-space: normal;
+    background-color: var(--lore-raised);
+    border-left-width: 3px;
+    border-left-color: var(--lore-border);
+    border-radius: 3px;
+}
+
+.lore-onboarding-status--pending {
+    border-left-color: var(--lore-accent);
+}
+
+.lore-onboarding-status--warning {
+    border-left-color: var(--lore-warning);
+}
+
+.lore-onboarding-status--error {
+    border-left-color: var(--lore-danger);
+    background-color: var(--lore-delete);
+}
+
+.lore-onboarding-status--ready {
+    border-left-color: var(--lore-accent);
+    background-color: var(--lore-add);
+}
+
+.lore-onboarding-status-title {
+    margin-bottom: 4px;
+    -unity-font-style: bold;
+}
+
+.lore-onboarding-status-message {
+    color: var(--lore-muted);
+    white-space: normal;
+}
+
+.lore-onboarding-next-action {
+    min-width: 110px;
+}
+
+.lore-onboarding-repository-notice {
+    margin-top: 6px;
+    margin-bottom: 8px;
+    color: var(--lore-muted);
+    white-space: normal;
+}
+
+.lore-onboarding-create {
+    height: 30px;
+    margin-top: 2px;
 }
 
 .lore-compact {
