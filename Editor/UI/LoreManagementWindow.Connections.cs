@@ -19,6 +19,7 @@ namespace LoreVcs.Unity.Editor.UI
         private TextField profileEndpoint;
         private DropdownField accountDropdown;
         private Button logoutButton;
+        private Button logoutAllButton;
         private Label connectionSummary;
         private TextField cloneUrl;
         private TextField cloneDestination;
@@ -91,7 +92,11 @@ namespace LoreVcs.Unity.Editor.UI
             authActions.Add(new Button(Login) { text = "Browser Login" });
             logoutButton = new Button(Logout) { text = "Sign Out" };
             authActions.Add(logoutButton);
-            authActions.Add(new Button(LogoutAll) { text = "Sign Out All..." });
+            logoutAllButton = new Button(LogoutAll)
+            {
+                text = "Sign Out All..."
+            };
+            authActions.Add(logoutAllButton);
             authActions.Add(new Button(ListRemoteRepositories)
             {
                 text = "List Repositories"
@@ -346,7 +351,7 @@ namespace LoreVcs.Unity.Editor.UI
         {
             var endpoint = profileEndpoint.value;
             if (string.IsNullOrWhiteSpace(endpoint) ||
-                selectedProfile == null ||
+                !CanSignOutAll(selectedProfile) ||
                 !EditorUtility.DisplayDialog(
                     "Sign out all Lore accounts?",
                     "Remove every cached account for broker '" +
@@ -499,6 +504,22 @@ namespace LoreVcs.Unity.Editor.UI
             logoutButton.SetEnabled(
                 selectedProfile != null &&
                 !string.IsNullOrWhiteSpace(selectedProfile.SelectedUserId));
+            if (logoutAllButton != null)
+            {
+                var hasBroker = CanSignOutAll(selectedProfile);
+                logoutAllButton.text = hasBroker
+                    ? "Sign Out All from " +
+                      LoreConnectionClassifier.BrokerHost(
+                          selectedProfile.BrokerAuthUrl) + "..."
+                    : "Sign Out All...";
+                logoutAllButton.SetEnabled(hasBroker);
+            }
+        }
+
+        internal static bool CanSignOutAll(LoreServerProfile profile)
+        {
+            return profile != null &&
+                !string.IsNullOrWhiteSpace(profile.BrokerAuthUrl);
         }
     }
 }

@@ -610,6 +610,41 @@ namespace LoreVcs.Unity.Editor.Tests
         }
 
         [Test]
+        public async Task BrowserPolicyFailureWinsBeforeSdkAuthenticationTimeout()
+        {
+            var authentication = new TaskCompletionSource<bool>();
+            var policyFailure = Task.FromResult(
+                "Lore browser sign-in requires HTTPS.");
+
+            var result = await LoreEditorClient
+                .AwaitInteractiveLoginDecisionAsync(
+                    authentication.Task,
+                    policyFailure);
+
+            Assert.That(result, Does.Contain("requires HTTPS"));
+            Assert.That(authentication.Task.IsCompleted, Is.False);
+        }
+
+        [Test]
+        public void BrokerWideSignOutRequiresBoundBroker()
+        {
+            Assert.That(
+                LoreManagementWindow.CanSignOutAll(null),
+                Is.False);
+            Assert.That(
+                LoreManagementWindow.CanSignOutAll(
+                    new LoreServerProfile()),
+                Is.False);
+            Assert.That(
+                LoreManagementWindow.CanSignOutAll(
+                    new LoreServerProfile
+                    {
+                        BrokerAuthUrl = "https://broker.example"
+                    }),
+                Is.True);
+        }
+
+        [Test]
         public async Task RejectsReadsWhileMutationSessionIsActive()
         {
             var sessions = new LoreOperationSessionManager();

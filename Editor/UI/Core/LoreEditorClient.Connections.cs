@@ -312,26 +312,29 @@ namespace LoreVcs.Unity.Editor.UI
                 var before = await GetAuthIdentitiesAsync(correlationId);
                 var userId = string.Empty;
                 var userName = string.Empty;
-                var browserValidationError = string.Empty;
-                using var globals = AuthGlobals(correlationId, selectedUserId);
-                using var args = new LoreAuthLoginInteractiveArgs
+                var browserPolicyFailure =
+                    new TaskCompletionSource<string>(
+                        TaskCreationOptions.RunContinuationsAsynchronously);
+                var globals = AuthGlobals(correlationId, selectedUserId);
+                var args = new LoreAuthLoginInteractiveArgs
                 {
                     RemoteUrl = endpoint,
                     NoBrowser = true
                 };
-                await WaitWithStructuredErrors(
-                    Lore.AuthLoginInteractive(globals, args),
-                    correlationId,
-                    LoreFailureTarget.Broker,
-                    (loreEvent, _) =>
-                    {
-                        if (loreEvent.Tag == LoreEventTag.AUTH_URL)
+                var cleanupHandedOff = false;
+                try
+                {
+                    var authentication = WaitWithStructuredErrors(
+                        Lore.AuthLoginInteractive(globals, args),
+                        correlationId,
+                        LoreFailureTarget.Broker,
+                        (loreEvent, _) =>
                         {
-                            using var data =
-                                loreEvent.GetData<LoreAuthUrlEventDataFFI>();
-                            var url = data.Url;
-                            EditorApplication.delayCall += () =>
+                            if (loreEvent.Tag == LoreEventTag.AUTH_URL)
                             {
+                                using var data =
+                                    loreEvent.GetData<LoreAuthUrlEventDataFFI>();
+                                var url = data.Url;
                                 var validation = LoreBrowserLoginPolicy.Validate(
                                     url,
                                     trustedLoginHost,
@@ -339,46 +342,66 @@ namespace LoreVcs.Unity.Editor.UI
                                 if (validation.Decision ==
                                     LoreBrowserLoginDecision.Reject)
                                 {
-                                    browserValidationError = validation.Message;
+                                    browserPolicyFailure.TrySetResult(
+                                        validation.Message);
                                     return;
                                 }
 
-                                if (validation.Decision ==
-                                        LoreBrowserLoginDecision.ConfirmHost &&
-                                    !EditorUtility.DisplayDialog(
-                                        "Open Lore sign-in page?",
-                                        validation.Message +
-                                        "\n\nContinue only if you trust this host.",
-                                        "Open",
-                                        "Cancel"))
+                                EditorApplication.delayCall += () =>
                                 {
-                                    browserValidationError =
-                                        "Lore browser sign-in was cancelled before opening an untrusted host.";
-                                    return;
-                                }
+                                    if (validation.Decision ==
+                                            LoreBrowserLoginDecision.ConfirmHost &&
+                                        !EditorUtility.DisplayDialog(
+                                            "Open Lore sign-in page?",
+                                            validation.Message +
+                                            "\n\nContinue only if you trust this host.",
+                                            "Open",
+                                            "Cancel"))
+                                    {
+                                        browserPolicyFailure.TrySetResult(
+                                            "Lore browser sign-in was cancelled before opening an untrusted host.");
+                                        return;
+                                    }
 
-                                trustedLoginHost = validation.Host;
-                                Application.OpenURL(url);
-                            };
-                        }
-                        else if (loreEvent.Tag == LoreEventTag.AUTH_USER_INFO)
-                        {
-                            using var data =
-                                loreEvent.GetData<LoreAuthUserInfoEventDataFFI>();
-                            userId = data.Id;
-                            userName = data.Name;
-                        }
-                    });
+                                    trustedLoginHost = validation.Host;
+                                    Application.OpenURL(url);
+                                };
+                            }
+                            else if (loreEvent.Tag == LoreEventTag.AUTH_USER_INFO)
+                            {
+                                using var data =
+                                    loreEvent.GetData<LoreAuthUserInfoEventDataFFI>();
+                                userId = data.Id;
+                                userName = data.Name;
+                            }
+                        });
 
-                if (!string.IsNullOrWhiteSpace(browserValidationError))
+                    var browserError = await AwaitInteractiveLoginDecisionAsync(
+                        authentication,
+                        browserPolicyFailure.Task);
+                    if (!string.IsNullOrWhiteSpace(browserError))
+                    {
+                        _ = ObserveAndDisposeInteractiveLoginAsync(
+                            authentication,
+                            globals,
+                            args);
+                        cleanupHandedOff = true;
+                        throw new LoreOperationException(
+                            browserError,
+                            new InvalidOperationException(browserError),
+                            0,
+                            0,
+                            Array.Empty<string>(),
+                            correlationId);
+                    }
+                }
+                finally
                 {
-                    throw new LoreOperationException(
-                        browserValidationError,
-                        new InvalidOperationException(browserValidationError),
-                        0,
-                        0,
-                        Array.Empty<string>(),
-                        correlationId);
+                    if (!cleanupHandedOff)
+                    {
+                        args.Dispose();
+                        globals.Dispose();
+                    }
                 }
 
                 await CacheLoginIdentityAsync(
@@ -1068,6 +1091,40 @@ namespace LoreVcs.Unity.Editor.UI
             catch (ArgumentOutOfRangeException)
             {
                 return DateTime.MinValue;
+            }
+        }
+
+        internal static async Task<string> AwaitInteractiveLoginDecisionAsync(
+            Task authentication,
+            Task<string> browserPolicyFailure)
+        {
+            var completed = await Task.WhenAny(
+                browserPolicyFailure,
+                authentication);
+            if (completed == browserPolicyFailure)
+                return await browserPolicyFailure;
+
+            await authentication;
+            return string.Empty;
+        }
+
+        private static async Task ObserveAndDisposeInteractiveLoginAsync(
+            Task authentication,
+            LoreGlobalArgs globals,
+            LoreAuthLoginInteractiveArgs args)
+        {
+            try
+            {
+                await authentication;
+            }
+            catch
+            {
+                // The user-facing policy error already completed the operation.
+            }
+            finally
+            {
+                args.Dispose();
+                globals.Dispose();
             }
         }
 
