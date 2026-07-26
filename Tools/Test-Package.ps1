@@ -5,6 +5,9 @@ $required = @(
     "package.json",
     "provenance.json",
     "Editor/LoreVcs.Unity.Editor.asmdef",
+    "Editor/UI/LoreVcs.Unity.Editor.UI.asmdef",
+    "Editor/UI/Resources/LoreManagementWindow.uxml",
+    "Editor/UI/Resources/LoreManagementWindow.uss",
     "Editor/Generated/lore.cs",
     "Editor/Generated/interop/native.cs",
     "Editor/Dependencies/System.Threading.Channels.dll",
@@ -30,6 +33,23 @@ if (-not $asmdef.allowUnsafeCode) {
 }
 if ($asmdef.autoReferenced) {
     throw "LoreVcs.Unity.Editor must require an explicit assembly reference."
+}
+if (-not $asmdef.noEngineReferences) {
+    throw "LoreVcs.Unity.Editor must remain engine-free."
+}
+
+$uiAsmdef = Get-Content -Raw (
+    Join-Path $root "Editor/UI/LoreVcs.Unity.Editor.UI.asmdef"
+) | ConvertFrom-Json
+if ($uiAsmdef.includePlatforms.Count -ne 1 -or
+    $uiAsmdef.includePlatforms[0] -ne "Editor") {
+    throw "LoreVcs.Unity.Editor.UI must be Editor-only."
+}
+if (-not $uiAsmdef.autoReferenced) {
+    throw "The Lore management window assembly must auto-load in the Editor."
+}
+if ($uiAsmdef.references -notcontains "LoreVcs.Unity.Editor") {
+    throw "The Lore UI assembly must reference the binding assembly."
 }
 
 $native = Get-Content -Raw (

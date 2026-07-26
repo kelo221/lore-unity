@@ -2,7 +2,8 @@
   "name": "LoreVcs.Unity.Editor.Tests",
   "rootNamespace": "LoreVcs.Unity.Editor.Tests",
   "references": [
-    "LoreVcs.Unity.Editor"
+    "LoreVcs.Unity.Editor",
+    "LoreVcs.Unity.Editor.UI"
   ],
   "includePlatforms": [
     "Editor"
