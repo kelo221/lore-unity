@@ -367,6 +367,87 @@ namespace LoreVcs.Unity.Editor.Tests
         }
 
         [Test]
+        public void OnboardingAlwaysPresentsTheNextRequiredAction()
+        {
+            const string endpoint = "lore://server.example:41337";
+            var profile = new LoreServerProfile
+            {
+                Name = "Studio Lore",
+                Endpoint = endpoint
+            };
+
+            var initial = LoreOnboardingPresenter.Present(profile, null);
+            Assert.That(
+                initial.Action,
+                Is.EqualTo(LoreOnboardingAction.TestConnection));
+            Assert.That(initial.ActionLabel, Is.EqualTo("Test Server"));
+            Assert.That(initial.CanCreate, Is.False);
+
+            var signedOut = LoreOnboardingPresenter.Present(
+                profile,
+                new LoreConnectionResult
+                {
+                    Endpoint = endpoint,
+                    State = LoreConnectionState.ReachableSignedOut
+                });
+            Assert.That(
+                signedOut.Action,
+                Is.EqualTo(LoreOnboardingAction.SignIn));
+            Assert.That(signedOut.ActionLabel, Is.EqualTo("Sign In"));
+            Assert.That(signedOut.CanCreate, Is.False);
+
+            var chooseAccount = LoreOnboardingPresenter.Present(
+                profile,
+                new LoreConnectionResult
+                {
+                    Endpoint = endpoint,
+                    State = LoreConnectionState.AccountSelectionRequired
+                });
+            Assert.That(
+                chooseAccount.Action,
+                Is.EqualTo(LoreOnboardingAction.ChooseAccount));
+            Assert.That(chooseAccount.Message, Does.Contain("Select"));
+
+            var unauthorized = LoreOnboardingPresenter.Present(
+                profile,
+                new LoreConnectionResult
+                {
+                    Endpoint = endpoint,
+                    State = LoreConnectionState.AuthenticatedUnauthorized
+                });
+            Assert.That(
+                unauthorized.Action,
+                Is.EqualTo(LoreOnboardingAction.ChooseAccount));
+            Assert.That(
+                unauthorized.ToneClass,
+                Is.EqualTo("lore-onboarding-status--error"));
+
+            var ready = LoreOnboardingPresenter.Present(
+                profile,
+                new LoreConnectionResult
+                {
+                    Endpoint = endpoint,
+                    State = LoreConnectionState.Ready,
+                    UserName = "V"
+                });
+            Assert.That(ready.Action, Is.EqualTo(LoreOnboardingAction.None));
+            Assert.That(ready.CanCreate, Is.True);
+            Assert.That(ready.Title, Does.Contain("V"));
+
+            var staleReady = LoreOnboardingPresenter.Present(
+                profile,
+                new LoreConnectionResult
+                {
+                    Endpoint = "lore://other.example:41337",
+                    State = LoreConnectionState.Ready
+                });
+            Assert.That(
+                staleReady.Action,
+                Is.EqualTo(LoreOnboardingAction.TestConnection));
+            Assert.That(staleReady.CanCreate, Is.False);
+        }
+
+        [Test]
         public void MapsStableLoreAuthenticationErrorCodes()
         {
             Assert.That(

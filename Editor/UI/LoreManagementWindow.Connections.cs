@@ -62,6 +62,11 @@ namespace LoreVcs.Unity.Editor.UI
             form.AddToClassList("lore-form");
             form.AddToClassList("lore-card");
             form.Add(new Label("Server Profile") { name = "profile-title" });
+            var profileGuidance = new Label(
+                "Choose an existing server or create a new profile. Test the " +
+                "connection, then sign in if Lore requests authentication.");
+            profileGuidance.AddToClassList("lore-page-description");
+            form.Add(profileGuidance);
             profileName = new TextField("Name");
             profileEndpoint = new TextField("Endpoint");
             form.Add(profileName);
@@ -73,7 +78,8 @@ namespace LoreVcs.Unity.Editor.UI
             profileActions.Add(new Button(RemoveProfile) { text = "Remove" });
             form.Add(profileActions);
 
-            connectionSummary = new Label("Not tested.");
+            connectionSummary = new Label(
+                "Choose a profile, then test the server connection.");
             connectionSummary.AddToClassList("lore-notice");
             form.Add(connectionSummary);
             accountDropdown = new DropdownField("Account");
@@ -88,8 +94,11 @@ namespace LoreVcs.Unity.Editor.UI
             form.Add(new Button(RefreshAccounts) { text = "Refresh Accounts" });
             var authActions = new VisualElement();
             authActions.AddToClassList("lore-toolbar");
-            authActions.Add(new Button(TestConnection) { text = "Test" });
-            authActions.Add(new Button(Login) { text = "Browser Login" });
+            authActions.Add(new Button(TestConnection)
+            {
+                text = "Test Connection"
+            });
+            authActions.Add(new Button(Login) { text = "Sign In" });
             logoutButton = new Button(Logout) { text = "Sign Out" };
             authActions.Add(logoutButton);
             logoutAllButton = new Button(LogoutAll)
@@ -188,7 +197,18 @@ namespace LoreVcs.Unity.Editor.UI
             }
             RefreshAccountChoices();
             if (profile != null)
+            {
                 settings.SetActiveProfile(profile.Id);
+                connectionSummary.text =
+                    string.IsNullOrWhiteSpace(profile.SelectedUserId)
+                        ? "Profile selected. Test the connection to continue."
+                        : "Account selected. Test the connection to verify access.";
+            }
+            else
+            {
+                connectionSummary.text =
+                    "Enter a profile name and Lore server endpoint, then Save.";
+            }
         }
 
         private void NewProfile()
@@ -433,19 +453,10 @@ namespace LoreVcs.Unity.Editor.UI
             if (selectedProfile == null)
                 return;
 
+            selectedProfile = BindConnectionIdentity(selectedProfile, state);
             if (!string.IsNullOrWhiteSpace(state.BrokerAuthUrl) &&
                 !string.IsNullOrWhiteSpace(state.UserId))
             {
-                settings.BindAccount(
-                    selectedProfile.Id,
-                    state.BrokerAuthUrl,
-                    state.UserId,
-                    state.LoginHost);
-                selectedProfile = settings.ActiveProfile;
-                client.ConfigureAuthentication(
-                    selectedProfile.BrokerAuthUrl,
-                    selectedProfile.SelectedUserId,
-                    selectedProfile.TrustedLoginHost);
                 accountItems.Clear();
                 accountItems.Add(new LoreAccountItem
                 {
@@ -459,6 +470,38 @@ namespace LoreVcs.Unity.Editor.UI
             if (state.State == LoreConnectionState.AccountSelectionRequired &&
                 accountDropdown != null)
                 RefreshAccounts();
+        }
+
+        private LoreServerProfile BindConnectionIdentity(
+            LoreServerProfile profile,
+            LoreConnectionResult state)
+        {
+            if (profile == null || state == null)
+                return profile;
+
+            if (!string.IsNullOrWhiteSpace(state.BrokerAuthUrl) &&
+                !string.IsNullOrWhiteSpace(state.UserId))
+            {
+                settings.BindAccount(
+                    profile.Id,
+                    state.BrokerAuthUrl,
+                    state.UserId,
+                    state.LoginHost);
+            }
+            if (!string.Equals(
+                settings.Data.ActiveProfileId,
+                profile.Id,
+                System.StringComparison.Ordinal))
+            {
+                settings.SetActiveProfile(profile.Id);
+            }
+
+            var active = settings.ActiveProfile;
+            client.ConfigureAuthentication(
+                active?.BrokerAuthUrl,
+                active?.SelectedUserId,
+                active?.TrustedLoginHost);
+            return active;
         }
 
         private void RefreshAccountChoices()
