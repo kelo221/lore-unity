@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1 - 2026-07-26
+
+- Fixed mutation UI locks becoming orphaned after overlapping reads.
+- Added serialized operation sessions with cancellation-aware stale result and
+  progress suppression.
+- Disabled repository and tab navigation while a mutation is pending or active.
+- Bound merge execution to an immutable reviewed source/target/head plan.
+- Revalidated both branch heads and the current target immediately before merge.
+- Added operation race, window close, stale progress, selector invalidation,
+  and changed-branch-head regression tests.
+
 ## 0.2.0 - 2026-07-26
 
 - Added **Window > Version Control > Lore**, an Editor-only UI Toolkit window.

@@ -38,10 +38,12 @@ namespace LoreVcs.Unity.Editor.UI
         private readonly Dictionary<LoreWindowTab, ToolbarButton> tabButtons =
             new Dictionary<LoreWindowTab, ToolbarButton>();
         private ILoreEditorClient client;
+        private LoreMergePlanService mergePlanService;
         private LoreEditorSettings settings;
         private LoreRepositorySnapshot snapshot;
         private VisualElement content;
         private VisualElement operationArea;
+        private VisualElement navigationArea;
         private TextField repositoryField;
         private Label statusLabel;
         private ProgressBar progress;
@@ -49,8 +51,7 @@ namespace LoreVcs.Unity.Editor.UI
         private Label errorLabel;
         private TextField errorDetails;
         private bool mutationActive;
-        private readonly LoreStaleOperationGuard staleGuard =
-            new LoreStaleOperationGuard();
+        private LoreOperationSessionManager operationSessions;
         private bool windowAlive;
 
         [MenuItem("Window/Version Control/Lore")]
@@ -65,10 +66,14 @@ namespace LoreVcs.Unity.Editor.UI
         public void CreateGUI()
         {
             windowAlive = true;
-            staleGuard.Invalidate();
+            operationSessions?.CancelAll();
+            operationSessions = new LoreOperationSessionManager();
             settings = new LoreEditorSettings();
+            if (client != null)
+                client.ProgressChanged -= OnClientProgress;
             client = ClientFactory();
             client.ProgressChanged += OnClientProgress;
+            mergePlanService = new LoreMergePlanService(client);
 
             rootVisualElement.Clear();
             var tree = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(UxmlPath);
@@ -83,8 +88,10 @@ namespace LoreVcs.Unity.Editor.UI
 
             var root = rootVisualElement.Q<VisualElement>("lore-root");
             root.AddToClassList("lore-root");
-            BuildHeader(root);
-            BuildTabs(root);
+            navigationArea = new VisualElement();
+            BuildHeader(navigationArea);
+            BuildTabs(navigationArea);
+            root.Add(navigationArea);
 
             errorBox = BuildErrorBox();
             errorBox.style.display = DisplayStyle.None;
@@ -105,7 +112,8 @@ namespace LoreVcs.Unity.Editor.UI
         private void OnDisable()
         {
             windowAlive = false;
-            staleGuard.Invalidate();
+            operationSessions?.CancelAll();
+            mutationActive = false;
             if (client != null)
                 client.ProgressChanged -= OnClientProgress;
         }
@@ -230,18 +238,24 @@ namespace LoreVcs.Unity.Editor.UI
 
         private void SetRepository(string repositoryPath, bool remember)
         {
+            if (mutationActive)
+                return;
+
             repositoryPath = repositoryPath ?? string.Empty;
             repositoryField.value = repositoryPath;
             if (remember && LoreEditorUtilities.IsRepository(repositoryPath))
                 settings.SetActiveRepository(repositoryPath);
 
             snapshot = null;
-            staleGuard.Invalidate();
+            InvalidateMergePlan();
             SelectTab(selectedTab);
         }
 
         private void SelectTab(LoreWindowTab tab)
         {
+            if (mutationActive)
+                return;
+
             selectedTab = tab;
             foreach (var pair in tabButtons)
             {
@@ -287,17 +301,31 @@ namespace LoreVcs.Unity.Editor.UI
             return false;
         }
 
-        private async void RunRead<T>(
+        private void RunRead<T>(
             string operationName,
             Func<Task<T>> operation,
             Action<T> apply)
         {
-            var version = staleGuard.Begin();
+            _ = RunReadAsync(operationName, operation, apply);
+        }
+
+        private async Task RunReadAsync<T>(
+            string operationName,
+            Func<Task<T>> operation,
+            Action<T> apply)
+        {
+            var repositoryPath = repositoryField?.value ?? string.Empty;
+            var session = await operationSessions.BeginReadAsync(
+                repositoryPath,
+                operationName);
+            if (session == null)
+                return;
+
             SetOperation(operationName, false);
             try
             {
                 var result = await operation();
-                if (!windowAlive || !staleGuard.IsCurrent(version))
+                if (!windowAlive || !operationSessions.IsActive(session))
                     return;
                 apply(result);
                 ClearError();
@@ -305,48 +333,75 @@ namespace LoreVcs.Unity.Editor.UI
             }
             catch (Exception exception)
             {
-                if (windowAlive && staleGuard.IsCurrent(version))
+                if (windowAlive && operationSessions.IsActive(session))
                     ShowException(exception);
             }
             finally
             {
-                if (windowAlive && staleGuard.IsCurrent(version))
+                var wasActive = operationSessions.IsActive(session);
+                operationSessions.Complete(session);
+                if (windowAlive && wasActive)
                     ClearOperation(false);
             }
         }
 
-        private async void RunMutation(
+        private void RunMutation(
             string operationName,
             Func<Task> operation,
             Action onComplete = null)
         {
-            var version = staleGuard.Begin();
+            _ = RunMutationAsync(operationName, operation, onComplete);
+        }
+
+        private async Task RunMutationAsync(
+            string operationName,
+            Func<Task> operation,
+            Action onComplete = null)
+        {
             mutationActive = true;
+            SetMutationUiLocked(true);
+            var repositoryPath = repositoryField?.value ?? string.Empty;
+            var session = await operationSessions.BeginMutationAsync(
+                repositoryPath,
+                operationName);
+            if (session == null)
+            {
+                mutationActive = operationSessions.HasMutation;
+                SetMutationUiLocked(mutationActive);
+                return;
+            }
+
+            var succeeded = false;
             SetOperation(operationName, true);
             try
             {
                 await operation();
-                if (!windowAlive || !staleGuard.IsCurrent(version))
+                if (!windowAlive || !operationSessions.IsActive(session))
                     return;
-                mutationActive = false;
-                ClearOperation(true);
                 ClearError();
                 statusLabel.text = operationName + " complete";
-                onComplete?.Invoke();
+                succeeded = true;
             }
             catch (Exception exception)
             {
-                if (windowAlive && staleGuard.IsCurrent(version))
+                if (windowAlive && operationSessions.IsActive(session))
                     ShowException(exception);
             }
             finally
             {
-                if (windowAlive && staleGuard.IsCurrent(version) && mutationActive)
+                var wasActive = operationSessions.IsActive(session);
+                operationSessions.Complete(session);
+                mutationActive = operationSessions.HasMutation;
+                if (windowAlive)
                 {
-                    mutationActive = false;
-                    ClearOperation(true);
+                    SetMutationUiLocked(mutationActive);
+                    if (wasActive)
+                        ClearOperation(false);
                 }
             }
+
+            if (succeeded && windowAlive)
+                onComplete?.Invoke();
         }
 
         private void SetOperation(string name, bool mutation)
@@ -355,25 +410,44 @@ namespace LoreVcs.Unity.Editor.UI
             progress.title = name;
             progress.style.display = DisplayStyle.Flex;
             if (mutation)
-                operationArea.SetEnabled(false);
+                SetMutationUiLocked(true);
         }
 
         private void ClearOperation(bool mutation)
         {
             progress.style.display = DisplayStyle.None;
             if (mutation)
-                operationArea.SetEnabled(true);
+                SetMutationUiLocked(false);
+        }
+
+        private void SetMutationUiLocked(bool locked)
+        {
+            navigationArea?.SetEnabled(!locked);
+            operationArea?.SetEnabled(!locked);
         }
 
         private void OnClientProgress(string message)
         {
+            var sessionId = operationSessions?.ActiveSessionId ?? 0;
+            if (sessionId == 0)
+                return;
             EditorApplication.delayCall += () =>
             {
-                if (!windowAlive || string.IsNullOrWhiteSpace(message))
-                    return;
-                statusLabel.text = message;
-                progress.title = message;
+                ApplyProgress(sessionId, message);
             };
+        }
+
+        private bool ApplyProgress(long sessionId, string message)
+        {
+            if (!windowAlive ||
+                string.IsNullOrWhiteSpace(message) ||
+                !operationSessions.IsActive(sessionId))
+            {
+                return false;
+            }
+            statusLabel.text = message;
+            progress.title = message;
+            return true;
         }
 
         private void ShowException(Exception exception)
@@ -430,15 +504,35 @@ namespace LoreVcs.Unity.Editor.UI
         internal bool MutationActiveForTests => mutationActive;
         internal bool OperationAreaEnabledForTests =>
             operationArea != null && operationArea.enabledSelf;
+        internal bool NavigationEnabledForTests =>
+            navigationArea != null && navigationArea.enabledSelf;
+        internal string RepositoryForTests => repositoryField?.value ?? string.Empty;
+        internal long ActiveOperationIdForTests =>
+            operationSessions?.ActiveSessionId ?? 0;
 
         internal void SelectTabForTests(LoreWindowTab tab)
         {
             SelectTab(tab);
         }
 
-        internal void RunMutationForTests(Func<Task> operation)
+        internal Task RunMutationForTests(Func<Task> operation)
         {
-            RunMutation("Test mutation", operation);
+            return RunMutationAsync("Test mutation", operation);
+        }
+
+        internal Task RunReadForTests(Func<Task<int>> operation)
+        {
+            return RunReadAsync("Test read", operation, _ => { });
+        }
+
+        internal void SetRepositoryForTests(string repositoryPath)
+        {
+            SetRepository(repositoryPath, false);
+        }
+
+        internal bool ApplyProgressForTests(long sessionId, string message)
+        {
+            return ApplyProgress(sessionId, message);
         }
     }
 }
