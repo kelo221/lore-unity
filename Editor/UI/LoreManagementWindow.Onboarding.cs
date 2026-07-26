@@ -129,7 +129,10 @@ namespace LoreVcs.Unity.Editor.UI
                         ToneClass = "lore-onboarding-status--ready"
                     };
                 default:
-                    throw new ArgumentOutOfRangeException();
+                    throw new ArgumentOutOfRangeException(
+                        nameof(connection.State),
+                        connection.State,
+                        "Unsupported Lore connection state.");
             }
         }
     }
@@ -399,14 +402,13 @@ namespace LoreVcs.Unity.Editor.UI
                 return;
             }
 
-            LoreConnectionResult result = null;
             RunMutation(
                 "Signing in to " + profile.Name,
                 async () =>
                 {
-                    result = await client.LoginAsync(profile.Endpoint);
-                },
-                () => ApplyOnboardingConnectionResult(profile, result));
+                    var result = await client.LoginAsync(profile.Endpoint);
+                    ApplyOnboardingConnectionResult(profile, result);
+                });
         }
 
         private void ApplyOnboardingConnectionResult(
