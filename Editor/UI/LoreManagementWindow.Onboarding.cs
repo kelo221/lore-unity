@@ -112,14 +112,7 @@ namespace LoreVcs.Unity.Editor.UI
                 () => client.TestConnectionAsync(profile.Endpoint),
                 result =>
                 {
-                    onboardingConnectionState.text = result.Reachable
-                        ? (result.Authenticated
-                            ? "Connected and authenticated" +
-                              (string.IsNullOrWhiteSpace(result.UserName)
-                                  ? string.Empty
-                                  : " as " + result.UserName)
-                            : "Connected; authentication may be required")
-                        : "Server unreachable";
+                    onboardingConnectionState.text = result.Message;
                 });
         }
 

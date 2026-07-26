@@ -198,12 +198,19 @@ namespace LoreVcs.Unity.Editor.Tests
         {
             var settings = new LoreEditorSettings();
             var originalId = settings.ActiveProfile.Id;
+            var originalEndpoint = settings.ActiveProfile.Endpoint;
+            LoreAuthEndpointCache.Set(
+                originalEndpoint,
+                "ucs-auth://broker.example");
 
             settings.RemoveProfile(originalId);
 
             Assert.That(settings.ActiveProfile, Is.Not.Null);
             Assert.That(settings.Data.Profiles, Has.Count.EqualTo(1));
             Assert.That(settings.ActiveProfile.Id, Is.Not.EqualTo(originalId));
+            Assert.That(
+                LoreAuthEndpointCache.Get(originalEndpoint),
+                Is.Empty);
         }
 
         [Test]
@@ -224,6 +231,177 @@ namespace LoreVcs.Unity.Editor.Tests
                 LoreEditorUtilities.FriendlyError(
                     new LoreError(1, new[] { "merge conflict" })),
                 Does.Contain("conflict"));
+        }
+
+        [Test]
+        public void ClassifiesAllConnectionStatesWithoutMessageParsing()
+        {
+            const string endpoint = "lore://server.example:41337";
+            var identity = new LoreAuthIdentityRecord
+            {
+                AuthUrl = "ucs-auth://broker.example",
+                UserId = "entra:tenant:user"
+            };
+
+            var unreachable = LoreConnectionClassifier.Classify(
+                endpoint,
+                false,
+                LoreRepositoryAuthorizationOutcome.ServerUnavailable,
+                null,
+                string.Empty,
+                "corr-unreachable");
+            var open = LoreConnectionClassifier.Classify(
+                endpoint,
+                true,
+                LoreRepositoryAuthorizationOutcome.Available,
+                null,
+                string.Empty,
+                "corr-open");
+            var signedOut = LoreConnectionClassifier.Classify(
+                endpoint,
+                true,
+                LoreRepositoryAuthorizationOutcome.SignInRequired,
+                null,
+                string.Empty,
+                "corr-signed-out");
+            var unauthorized = LoreConnectionClassifier.Classify(
+                endpoint,
+                true,
+                LoreRepositoryAuthorizationOutcome.NoAccess,
+                identity,
+                "V",
+                "corr-unauthorized");
+            var ready = LoreConnectionClassifier.Classify(
+                endpoint,
+                true,
+                LoreRepositoryAuthorizationOutcome.Available,
+                identity,
+                "V",
+                "corr-ready");
+
+            Assert.That(
+                unreachable.State,
+                Is.EqualTo(LoreConnectionState.Unreachable));
+            Assert.That(
+                open.State,
+                Is.EqualTo(
+                    LoreConnectionState.ReachableAuthenticationNotConfigured));
+            Assert.That(
+                signedOut.State,
+                Is.EqualTo(LoreConnectionState.ReachableSignedOut));
+            Assert.That(
+                unauthorized.State,
+                Is.EqualTo(
+                    LoreConnectionState.AuthenticatedUnauthorized));
+            Assert.That(ready.State, Is.EqualTo(LoreConnectionState.Ready));
+            Assert.That(ready.UserName, Is.EqualTo("V"));
+            Assert.That(ready.BrokerHost, Is.EqualTo("broker.example"));
+            Assert.That(ready.Message, Does.Contain("broker.example"));
+            Assert.That(ready.Message, Does.Not.Contain("eyJ"));
+        }
+
+        [Test]
+        public void MapsStableLoreAuthenticationErrorCodes()
+        {
+            Assert.That(
+                LoreSdkErrorCapture.UserMessage(
+                    LoreFfiErrorCodes.Disconnected,
+                    LoreFailureTarget.Server),
+                Does.Contain("Lore server"));
+            Assert.That(
+                LoreSdkErrorCapture.UserMessage(
+                    LoreFfiErrorCodes.Disconnected,
+                    LoreFailureTarget.Broker),
+                Does.Contain("authentication broker"));
+            Assert.That(
+                LoreSdkErrorCapture.UserMessage(
+                    LoreFfiErrorCodes.NotAuthenticated,
+                    LoreFailureTarget.Credentials),
+                Does.Contain("sign-in"));
+            Assert.That(
+                LoreSdkErrorCapture.UserMessage(
+                    LoreFfiErrorCodes.NotAuthorized,
+                    LoreFailureTarget.Server),
+                Does.Contain("no repository access"));
+        }
+
+        [Test]
+        public async Task InvalidServerEndpointReturnsUnreachableState()
+        {
+            var result = await new LoreEditorClient()
+                .TestConnectionAsync("not a Lore endpoint");
+
+            Assert.That(
+                result.State,
+                Is.EqualTo(LoreConnectionState.Unreachable));
+            Assert.That(result.CorrelationId, Is.Not.Empty);
+        }
+
+        [Test]
+        public void AuthEndpointCacheStoresOnlyNonSecretBrokerLocation()
+        {
+            var endpoint = "lore://cache-" + Guid.NewGuid().ToString("N") +
+                ".example:41337";
+            var broker = "ucs-auth://broker.example";
+            try
+            {
+                LoreAuthEndpointCache.Set(endpoint, broker);
+
+                Assert.That(LoreAuthEndpointCache.Get(endpoint), Is.EqualTo(broker));
+                Assert.That(
+                    EditorPrefs.GetString(LoreAuthEndpointCache.Key(endpoint)),
+                    Is.EqualTo(broker));
+                Assert.That(
+                    LoreAuthEndpointCache.Key(endpoint),
+                    Does.Not.Contain(endpoint));
+            }
+            finally
+            {
+                LoreAuthEndpointCache.Clear(endpoint);
+            }
+        }
+
+        [Test]
+        public void MatchesCachedIdentityToAuthorizedLoreDomain()
+        {
+            var identity = new LoreAuthIdentityRecord
+            {
+                AuthUrl = "ucs-auth://broker.example",
+                AuthorizedDomains = "example.net, *.studio.example"
+            };
+
+            Assert.That(
+                LoreEditorClient.AuthorizesEndpoint(
+                    identity,
+                    "lore://lore.studio.example:41337"),
+                Is.True);
+            Assert.That(
+                LoreEditorClient.AuthorizesEndpoint(
+                    identity,
+                    "lore://unrelated.example:41337"),
+                Is.False);
+        }
+
+        [Test]
+        public void LogoutDoesNotGuessAnAmbiguousBroker()
+        {
+            var domain = Guid.NewGuid().ToString("N") + ".studio.example";
+            var first = new LoreAuthIdentityRecord
+            {
+                AuthUrl = "ucs-auth://broker-a.example",
+                AuthorizedDomains = domain
+            };
+            var second = new LoreAuthIdentityRecord
+            {
+                AuthUrl = "ucs-auth://broker-b.example",
+                AuthorizedDomains = domain
+            };
+
+            Assert.That(
+                LoreEditorClient.FindIdentity(
+                    "lore://" + domain + ":41337",
+                    new[] { first, second }),
+                Is.Null);
         }
 
         [Test]
@@ -372,10 +550,15 @@ namespace LoreVcs.Unity.Editor.Tests
                     Array.Empty<LoreLockItem>());
             public Task AcquireLocksAsync(string p, IReadOnlyList<string> v) => Done();
             public Task ReleaseLocksAsync(string p, IReadOnlyList<string> v) => Done();
-            public Task<LoreConnectionState> TestConnectionAsync(string e) =>
-                Task.FromResult(new LoreConnectionState());
-            public Task<LoreConnectionState> LoginAsync(string e) =>
-                Task.FromResult(new LoreConnectionState());
+            public Task<LoreConnectionResult> TestConnectionAsync(string e) =>
+                Task.FromResult(new LoreConnectionResult());
+            public Task<LoreConnectionResult> LoginAsync(string e) =>
+                Task.FromResult(new LoreConnectionResult());
+            public Task<LoreConnectionResult> LoginWithExternalTokenAsync(
+                string e,
+                string t,
+                string k) =>
+                Task.FromResult(new LoreConnectionResult());
             public Task LogoutAsync(string e) => Done();
             public Task<IReadOnlyList<LoreRemoteRepository>> ListRepositoriesAsync(
                 string e) =>

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.1 - 2026-07-26
+
+- Separated Lore server reachability, cached authentication, and repository
+  authorization into explicit connection states.
+- Added structured Lore FFI error codes, correlation IDs, and actionable
+  server, broker, sign-in, and repository-access messages.
+- Fixed logout to remove credentials for the discovered broker auth URL and
+  verify that no broker identities remain.
+- Added an internal external-token login seam for protected-server and CI
+  testing without adding token fields to the Editor UI or preferences.
+- Kept external tokens out of package settings, UI state, exceptions, and
+  progress reporting.
+
 ## 0.3.0 - 2026-07-26
 
 - Redesigned the management window with a GitHub Desktop-inspired adaptive

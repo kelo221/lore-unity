@@ -130,8 +130,9 @@ namespace LoreVcs.Unity.Editor.UI
             cloneActions.Add(clone);
             form.Add(cloneActions);
             form.Add(new Label(
-                "Profile names and endpoints are stored per user in EditorPrefs. " +
-                "Authentication tokens remain only in Lore's credential store."));
+                "Profile names, server endpoints, and discovered broker endpoints " +
+                "are stored per user in EditorPrefs. Authentication tokens remain " +
+                "only in Lore's credential store."));
 
             split.Add(form);
             content.Add(split);

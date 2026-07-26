@@ -367,10 +367,15 @@ namespace LoreVcs.Unity.Editor.Tests
                     Array.Empty<LoreLockItem>());
             public Task AcquireLocksAsync(string p, IReadOnlyList<string> v) => Done();
             public Task ReleaseLocksAsync(string p, IReadOnlyList<string> v) => Done();
-            public Task<LoreConnectionState> TestConnectionAsync(string e) =>
-                Task.FromResult(new LoreConnectionState());
-            public Task<LoreConnectionState> LoginAsync(string e) =>
-                Task.FromResult(new LoreConnectionState());
+            public Task<LoreConnectionResult> TestConnectionAsync(string e) =>
+                Task.FromResult(new LoreConnectionResult());
+            public Task<LoreConnectionResult> LoginAsync(string e) =>
+                Task.FromResult(new LoreConnectionResult());
+            public Task<LoreConnectionResult> LoginWithExternalTokenAsync(
+                string e,
+                string t,
+                string k) =>
+                Task.FromResult(new LoreConnectionResult());
             public Task LogoutAsync(string e) => Done();
             public Task<IReadOnlyList<LoreRemoteRepository>> ListRepositoriesAsync(
                 string e) =>

@@ -20,6 +20,9 @@ namespace LoreVcs.Unity.Editor.Tests
             var repositories = await client.ListRepositoriesAsync(endpoint);
 
             Assert.That(state.Reachable, Is.True);
+            Assert.That(
+                state.State,
+                Is.Not.EqualTo(LoreConnectionState.Unreachable));
             Assert.That(repositories, Is.Not.Null);
         }
     }
