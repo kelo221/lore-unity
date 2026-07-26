@@ -51,7 +51,7 @@ namespace LoreVcs.Unity.Editor.Tests
         public void ProjectContextUsesUnityProjectAndNearestLoreParent()
         {
             var loreDirectory = Path.Combine(temporaryRoot, ".lore");
-            var projectRoot = Path.Combine(temporaryRoot, "UnityGame");
+            var projectRoot = Path.Combine(temporaryRoot, "Unity Game #1");
             Directory.CreateDirectory(loreDirectory);
             Directory.CreateDirectory(projectRoot);
             File.WriteAllText(
@@ -67,10 +67,11 @@ namespace LoreVcs.Unity.Editor.Tests
 
             Assert.That(context.ProjectRoot, Is.EqualTo(projectRoot));
             Assert.That(context.RepositoryRoot, Is.EqualTo(temporaryRoot));
-            Assert.That(context.ProjectRelativePath, Is.EqualTo("UnityGame"));
+            Assert.That(context.ProjectRelativePath, Is.EqualTo("Unity Game #1"));
             Assert.That(
                 context.DefaultRepositoryUrl(profile),
-                Is.EqualTo("lore://server.example:41337/UnityGame"));
+                Is.EqualTo(
+                    "lore://server.example:41337/Unity%20Game%20%231"));
         }
 
         [Test]

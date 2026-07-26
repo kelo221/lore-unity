@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine.UIElements;
 
@@ -120,17 +121,25 @@ namespace LoreVcs.Unity.Editor.UI
                 "Refreshing branches",
                 async () =>
                 {
-                    var local = await client.GetBranchesAsync(
+                    var localTask = client.GetBranchesAsync(
                         repositoryPath,
                         false,
                         archived);
-                    var remote = includeRemote
-                        ? await client.GetBranchesAsync(
+                    Task<IReadOnlyList<LoreBranchItem>> remoteTask;
+                    if (includeRemote)
+                    {
+                        remoteTask = client.GetBranchesAsync(
                             repositoryPath,
                             true,
-                            archived)
-                        : System.Array.Empty<LoreBranchItem>();
-                    return (Local: local, Remote: remote);
+                            archived);
+                    }
+                    else
+                    {
+                        remoteTask = Task.FromResult<IReadOnlyList<LoreBranchItem>>(
+                            System.Array.Empty<LoreBranchItem>());
+                    }
+                    await Task.WhenAll(localTask, remoteTask);
+                    return (Local: await localTask, Remote: await remoteTask);
                 },
                 result =>
                 {

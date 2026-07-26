@@ -616,6 +616,8 @@ namespace LoreVcs.Unity.Editor.UI
             if (mutationActive)
                 return;
             projectContext = LoreProjectRepositoryContext.Resolve(repositoryPath);
+            snapshot = null;
+            InvalidateMergePlan();
             UpdateProjectHeader();
             SelectTab(selectedTab);
         }

@@ -45,7 +45,8 @@ namespace LoreVcs.Unity.Editor.UI
             if (profile == null || string.IsNullOrWhiteSpace(profile.Endpoint))
                 return string.Empty;
 
-            return profile.Endpoint.TrimEnd('/') + "/" + ProjectName;
+            return profile.Endpoint.TrimEnd('/') + "/" +
+                Uri.EscapeDataString(ProjectName);
         }
     }
 
