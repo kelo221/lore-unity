@@ -148,9 +148,7 @@ namespace LoreVcs.Unity.Editor.UI
     internal sealed class LoreEditorSettingsData
     {
         public List<LoreServerProfile> Profiles = new List<LoreServerProfile>();
-        public List<string> RecentRepositories = new List<string>();
         public string ActiveProfileId = string.Empty;
-        public string ActiveRepository = string.Empty;
     }
 
     internal sealed class LoreConnectionState

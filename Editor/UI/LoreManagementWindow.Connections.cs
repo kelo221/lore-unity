@@ -22,10 +22,14 @@ namespace LoreVcs.Unity.Editor.UI
 
         private void BuildConnectionsTab()
         {
+            content.Add(CreatePageHeader("Connections"));
             var split = new TwoPaneSplitView(
                 0,
-                260f,
-                TwoPaneSplitViewOrientation.Horizontal);
+                compactLayout ? 180f : 260f,
+                compactLayout
+                    ? TwoPaneSplitViewOrientation.Vertical
+                    : TwoPaneSplitViewOrientation.Horizontal);
+            split.AddToClassList("lore-main-split");
             profileItems.Clear();
             profileItems.AddRange(settings.Data.Profiles);
             profilesList = new ListView
@@ -38,6 +42,7 @@ namespace LoreVcs.Unity.Editor.UI
                     BindLabel(element, profileItems[index].Name)
             };
             profilesList.AddToClassList("lore-list");
+            profilesList.AddToClassList("lore-card");
             profilesList.selectionChanged += selected =>
             {
                 foreach (var value in selected)
@@ -50,6 +55,7 @@ namespace LoreVcs.Unity.Editor.UI
 
             var form = new ScrollView();
             form.AddToClassList("lore-form");
+            form.AddToClassList("lore-card");
             form.Add(new Label("Server Profile") { name = "profile-title" });
             profileName = new TextField("Name");
             profileEndpoint = new TextField("Endpoint");
@@ -119,7 +125,9 @@ namespace LoreVcs.Unity.Editor.UI
             var cloneActions = new VisualElement();
             cloneActions.AddToClassList("lore-toolbar");
             cloneActions.Add(new Button(BrowseCloneDestination) { text = "Browse..." });
-            cloneActions.Add(new Button(CloneRepository) { text = "Clone" });
+            var clone = new Button(CloneRepository) { text = "Clone" };
+            clone.AddToClassList("lore-primary-button");
+            cloneActions.Add(clone);
             form.Add(cloneActions);
             form.Add(new Label(
                 "Profile names and endpoints are stored per user in EditorPrefs. " +
@@ -271,7 +279,12 @@ namespace LoreVcs.Unity.Editor.UI
             RunMutation(
                 "Cloning " + url,
                 () => client.CloneAsync(url, destination),
-                () => SetRepository(destination, true));
+                () =>
+                {
+                    statusLabel.text =
+                        "Clone complete. Open the cloned Unity project to manage it.";
+                    EditorUtility.RevealInFinder(destination);
+                });
         }
     }
 }

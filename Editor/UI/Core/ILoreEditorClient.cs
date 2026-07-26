@@ -8,6 +8,8 @@ namespace LoreVcs.Unity.Editor.UI
     {
         event Action<string> ProgressChanged;
 
+        Task<LoreRepositoryCreateResult> CreateRepositoryAsync(
+            LoreRepositoryCreateRequest request);
         Task<LoreRepositorySnapshot> GetStatusAsync(string repositoryPath, bool scan);
         Task<string> GetFileDiffAsync(string repositoryPath, IReadOnlyList<string> paths);
         Task StageAsync(string repositoryPath, IReadOnlyList<string> paths);

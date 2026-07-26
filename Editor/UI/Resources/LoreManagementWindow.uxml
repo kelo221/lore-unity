@@ -1,4 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
-    <ui:VisualElement name="lore-root" class="lore-root" />
+    <ui:VisualElement name="lore-root" class="lore-root">
+        <ui:VisualElement name="top-command-bar" class="lore-command-bar">
+            <ui:VisualElement name="project-tile" class="lore-command-tile lore-project-tile">
+                <ui:Label text="UNITY PROJECT" class="lore-command-kicker" />
+                <ui:Label name="project-name" text="Project" class="lore-command-title" />
+                <ui:Label name="repository-name" text="Not initialized" class="lore-command-subtitle" />
+            </ui:VisualElement>
+            <ui:VisualElement name="branch-tile" class="lore-command-tile lore-branch-tile">
+                <ui:Label text="CURRENT BRANCH" class="lore-command-kicker" />
+                <ui:Label name="branch-name" text="—" class="lore-command-title" />
+                <ui:Label name="revision-name" text="No repository" class="lore-command-subtitle" />
+            </ui:VisualElement>
+            <ui:VisualElement class="lore-command-actions">
+                <ui:Button name="sync-button" text="Sync" class="lore-command-button" />
+                <ui:Button name="push-button" text="Push" class="lore-command-button lore-primary-button" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <ui:VisualElement name="error-slot" />
+
+        <ui:VisualElement name="workspace-shell" class="lore-workspace-shell">
+            <ui:VisualElement name="workflow-navigation" class="lore-workflow-navigation" />
+            <ui:VisualElement name="content" class="lore-content lore-grow" />
+        </ui:VisualElement>
+
+        <ui:VisualElement class="lore-status">
+            <ui:Label name="status-label" text="Ready" class="lore-status-label" />
+            <ui:ProgressBar name="operation-progress" low-value="0" high-value="100" value="50" class="lore-operation-progress" />
+        </ui:VisualElement>
+    </ui:VisualElement>
 </ui:UXML>

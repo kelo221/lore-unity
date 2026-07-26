@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using LoreVcs.Unity.Editor.UI;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace LoreVcs.Unity.Editor.Tests
@@ -47,6 +48,113 @@ namespace LoreVcs.Unity.Editor.Tests
         }
 
         [Test]
+        public void ProjectContextUsesUnityProjectAndNearestLoreParent()
+        {
+            var loreDirectory = Path.Combine(temporaryRoot, ".lore");
+            var projectRoot = Path.Combine(temporaryRoot, "Unity Game #1");
+            Directory.CreateDirectory(loreDirectory);
+            Directory.CreateDirectory(projectRoot);
+            File.WriteAllText(
+                Path.Combine(loreDirectory, "config.toml"),
+                string.Empty);
+
+            var context = LoreProjectRepositoryContext.Resolve(projectRoot);
+            var profile = new LoreServerProfile
+            {
+                Name = "Studio",
+                Endpoint = "lore://server.example:41337/"
+            };
+
+            Assert.That(context.ProjectRoot, Is.EqualTo(projectRoot));
+            Assert.That(context.RepositoryRoot, Is.EqualTo(temporaryRoot));
+            Assert.That(context.ProjectRelativePath, Is.EqualTo("Unity Game #1"));
+            Assert.That(
+                context.DefaultRepositoryUrl(profile),
+                Is.EqualTo(
+                    "lore://server.example:41337/Unity%20Game%20%231"));
+        }
+
+        [Test]
+        public void SettingsNoLongerPersistRepositoryOverrides()
+        {
+            var fields = Array.ConvertAll(
+                typeof(LoreEditorSettingsData).GetFields(),
+                field => field.Name);
+
+            Assert.That(fields, Does.Not.Contain("ActiveRepository"));
+            Assert.That(fields, Does.Not.Contain("RecentRepositories"));
+        }
+
+        [Test]
+        public void ParsesUnifiedDiffKindsAndLineNumbers()
+        {
+            var patch =
+                "diff --git a/test.txt b/test.txt\n" +
+                "--- a/test.txt\n" +
+                "+++ b/test.txt\n" +
+                "@@ -2,2 +2,3 @@ section\n" +
+                " context\n" +
+                "-old\n" +
+                "+new\n" +
+                "+extra\n" +
+                "\\ No newline at end of file\n";
+
+            var document = LoreUnifiedDiffParser.Parse(patch);
+
+            Assert.That(document.Lines[0].Kind, Is.EqualTo(LoreDiffLineKind.FileHeader));
+            Assert.That(document.Lines[3].Kind, Is.EqualTo(LoreDiffLineKind.Hunk));
+            Assert.That(document.Lines[4].OldLineNumber, Is.EqualTo(2));
+            Assert.That(document.Lines[4].NewLineNumber, Is.EqualTo(2));
+            Assert.That(document.Lines[5].Kind, Is.EqualTo(LoreDiffLineKind.Deleted));
+            Assert.That(document.Lines[5].OldLineNumber, Is.EqualTo(3));
+            Assert.That(document.Lines[6].Kind, Is.EqualTo(LoreDiffLineKind.Added));
+            Assert.That(document.Lines[6].NewLineNumber, Is.EqualTo(3));
+            Assert.That(document.Lines[7].NewLineNumber, Is.EqualTo(4));
+            Assert.That(document.Lines[8].Kind, Is.EqualTo(LoreDiffLineKind.NoNewline));
+        }
+
+        [Test]
+        public void StageAllAndCommitPresentationHandleMixedAndConflicts()
+        {
+            var snapshot = new LoreRepositorySnapshot();
+            snapshot.Files.Add(new LoreFileStatusItem
+            {
+                Path = "Assets/A.asset",
+                Dirty = true
+            });
+            snapshot.Files.Add(new LoreFileStatusItem
+            {
+                Path = "Assets/B.asset",
+                Dirty = true,
+                Staged = true
+            });
+            snapshot.Files.Add(new LoreFileStatusItem
+            {
+                Path = "Assets/C.asset",
+                Conflict = true,
+                Unresolved = true
+            });
+
+            Assert.That(
+                LoreChangesPresentation.StageAllState(snapshot),
+                Is.EqualTo(LoreStageAllState.Mixed));
+            Assert.That(
+                LoreChangesPresentation.EligiblePaths(snapshot),
+                Is.EquivalentTo(new[] { "Assets/A.asset", "Assets/B.asset" }));
+            Assert.That(
+                LoreChangesPresentation.CanCommit(snapshot, "Summary"),
+                Is.True);
+            Assert.That(
+                LoreChangesPresentation.CanCommit(snapshot, " "),
+                Is.False);
+            Assert.That(
+                LoreManagementWindow.ComposeCommitMessage(
+                    " Summary ",
+                    " Description "),
+                Is.EqualTo("Summary\n\nDescription"));
+        }
+
+        [Test]
         public void GroupsDirtyStagedAndConflictStatus()
         {
             var snapshot = new LoreRepositorySnapshot();
@@ -83,6 +191,19 @@ namespace LoreVcs.Unity.Editor.Tests
                     typeof(LoreServerProfile).GetFields(),
                     field => field.Name),
                 Does.Not.Contain("Token"));
+        }
+
+        [Test]
+        public void RemovingLastProfileKeepsOnboardingDefault()
+        {
+            var settings = new LoreEditorSettings();
+            var originalId = settings.ActiveProfile.Id;
+
+            settings.RemoveProfile(originalId);
+
+            Assert.That(settings.ActiveProfile, Is.Not.Null);
+            Assert.That(settings.Data.Profiles, Has.Count.EqualTo(1));
+            Assert.That(settings.ActiveProfile.Id, Is.Not.EqualTo(originalId));
         }
 
         [Test]
@@ -171,6 +292,15 @@ namespace LoreVcs.Unity.Editor.Tests
             try
             {
                 window.CreateGUI();
+                window.SetCommitDraftForTests("Summary", "Description");
+                window.CreateGUI();
+                Assert.That(window.CommitSummaryForTests, Is.EqualTo("Summary"));
+                Assert.That(window.CommitDescriptionForTests, Is.EqualTo("Description"));
+                Assert.That(
+                    window.DarkThemeForTests,
+                    Is.EqualTo(EditorGUIUtility.isProSkin));
+                window.SetCompactLayoutForTests(true);
+                Assert.That(window.CompactLayoutForTests, Is.True);
                 window.SelectTabForTests(LoreWindowTab.Connections);
                 Assert.That(
                     window.SelectedTabForTests,
@@ -200,6 +330,12 @@ namespace LoreVcs.Unity.Editor.Tests
                 remove { }
             }
 
+            public Task<LoreRepositoryCreateResult> CreateRepositoryAsync(
+                LoreRepositoryCreateRequest request) =>
+                Task.FromResult(new LoreRepositoryCreateResult
+                {
+                    Path = request.ProjectPath
+                });
             public Task<LoreRepositorySnapshot> GetStatusAsync(string p, bool s) =>
                 Task.FromResult(new LoreRepositorySnapshot());
             public Task<string> GetFileDiffAsync(string p, IReadOnlyList<string> v) =>

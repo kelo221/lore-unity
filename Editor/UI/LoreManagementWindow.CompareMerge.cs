@@ -19,6 +19,7 @@ namespace LoreVcs.Unity.Editor.UI
         private void BuildCompareMergeTab()
         {
             InvalidateMergePlan();
+            content.Add(CreatePageHeader("Compare & Merge"));
             var notice = new VisualElement();
             notice.AddToClassList("lore-notice");
             notice.Add(new Label(
@@ -45,7 +46,9 @@ namespace LoreVcs.Unity.Editor.UI
             toolbar.AddToClassList("lore-toolbar");
             toolbar.Add(compareSource);
             toolbar.Add(compareTarget);
-            toolbar.Add(new Button(CompareBranches) { text = "Compare" });
+            var compare = new Button(CompareBranches) { text = "Compare" };
+            compare.AddToClassList("lore-primary-button");
+            toolbar.Add(compare);
             toolbar.Add(new Button(RefreshCompareBranches) { text = "Refresh branches" });
             content.Add(toolbar);
 
@@ -57,10 +60,11 @@ namespace LoreVcs.Unity.Editor.UI
                 itemsSource = comparisonItems,
                 selectionType = SelectionType.Multiple,
                 showAlternatingRowBackgrounds =
-                    AlternatingRowBackground.ContentOnly,
-                fixedItemHeight = 22f
+                    AlternatingRowBackground.None,
+                fixedItemHeight = 28f
             };
             comparisonList.AddToClassList("lore-list");
+            comparisonList.AddToClassList("lore-card");
             comparisonList.columns.Add(new Column
             {
                 title = "Kind",
@@ -94,10 +98,12 @@ namespace LoreVcs.Unity.Editor.UI
 
             var actions = new VisualElement();
             actions.AddToClassList("lore-toolbar");
+            actions.AddToClassList("lore-action-bar");
             mergeMessage = new TextField { label = "Merge message" };
             mergeMessage.AddToClassList("lore-grow");
             actions.Add(mergeMessage);
             mergeButton = new Button(MergeComparedBranch) { text = "Merge..." };
+            mergeButton.AddToClassList("lore-primary-button");
             mergeButton.SetEnabled(false);
             actions.Add(mergeButton);
             actions.Add(new Button(() => ResolveSelectedConflicts(true))
@@ -109,7 +115,9 @@ namespace LoreVcs.Unity.Editor.UI
                 text = "Mark Theirs"
             });
             actions.Add(new Button(RestartSelectedConflicts) { text = "Restart..." });
-            actions.Add(new Button(AbortMerge) { text = "Abort Merge..." });
+            var abort = new Button(AbortMerge) { text = "Abort Merge..." };
+            abort.AddToClassList("lore-danger-button");
+            actions.Add(abort);
             content.Add(actions);
 
             if (choices.Count == 0 && HasRepository())
@@ -120,7 +128,7 @@ namespace LoreVcs.Unity.Editor.UI
         {
             if (!HasRepository())
                 return;
-            var repositoryPath = repositoryField.value;
+            var repositoryPath = RepositoryPath;
             RunRead(
                 "Refreshing branches",
                 () => client.GetBranchesAsync(repositoryPath, false, false),
@@ -181,7 +189,7 @@ namespace LoreVcs.Unity.Editor.UI
             {
                 return;
             }
-            var repositoryPath = repositoryField.value;
+            var repositoryPath = RepositoryPath;
             var source = compareSource.value;
             var target = compareTarget.value;
             InvalidateMergePlan();
@@ -220,7 +228,7 @@ namespace LoreVcs.Unity.Editor.UI
             if (reviewedPlan == null)
                 return;
             if (!reviewedPlan.MatchesSelection(
-                repositoryField.value,
+                RepositoryPath,
                 compareSource.value,
                 compareTarget.value))
             {
@@ -283,7 +291,7 @@ namespace LoreVcs.Unity.Editor.UI
             var paths = SelectedConflictPaths();
             if (paths.Count == 0)
                 return;
-            var repositoryPath = repositoryField.value;
+            var repositoryPath = RepositoryPath;
             RunMutation(
                 mine ? "Marking conflicts mine" : "Marking conflicts theirs",
                 () => client.ResolveMergeAsync(repositoryPath, paths, mine),
@@ -302,7 +310,7 @@ namespace LoreVcs.Unity.Editor.UI
             {
                 return;
             }
-            var repositoryPath = repositoryField.value;
+            var repositoryPath = RepositoryPath;
             RunMutation(
                 "Restarting conflict resolution",
                 () => client.RestartMergeAsync(repositoryPath, paths),
@@ -320,7 +328,7 @@ namespace LoreVcs.Unity.Editor.UI
             {
                 return;
             }
-            var repositoryPath = repositoryField.value;
+            var repositoryPath = RepositoryPath;
             RunMutation(
                 "Aborting merge",
                 () => client.AbortMergeAsync(repositoryPath),

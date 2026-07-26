@@ -11,6 +11,7 @@ namespace LoreVcs.Unity.Editor.UI
 
         private void BuildLocksTab()
         {
+            var pageHeader = CreatePageHeader("Locks");
             var toolbar = new VisualElement();
             toolbar.AddToClassList("lore-toolbar");
             toolbar.Add(new Button(RefreshLocks) { text = "Refresh" });
@@ -21,19 +22,25 @@ namespace LoreVcs.Unity.Editor.UI
             lockPaths.multiline = true;
             lockPaths.AddToClassList("lore-grow");
             toolbar.Add(lockPaths);
-            toolbar.Add(new Button(AcquireLocks) { text = "Acquire" });
-            toolbar.Add(new Button(ReleaseSelectedLocks) { text = "Release Owned" });
-            content.Add(toolbar);
+            var acquire = new Button(AcquireLocks) { text = "Acquire" };
+            acquire.AddToClassList("lore-primary-button");
+            toolbar.Add(acquire);
+            var release = new Button(ReleaseSelectedLocks) { text = "Release Owned" };
+            release.AddToClassList("lore-danger-button");
+            toolbar.Add(release);
+            pageHeader.Add(toolbar);
+            content.Add(pageHeader);
 
             locksList = new MultiColumnListView
             {
                 itemsSource = lockItems,
                 selectionType = SelectionType.Multiple,
                 showAlternatingRowBackgrounds =
-                    AlternatingRowBackground.ContentOnly,
-                fixedItemHeight = 22f
+                    AlternatingRowBackground.None,
+                fixedItemHeight = 28f
             };
             locksList.AddToClassList("lore-list");
+            locksList.AddToClassList("lore-card");
             locksList.columns.Add(new Column
             {
                 title = "Path",
@@ -79,7 +86,7 @@ namespace LoreVcs.Unity.Editor.UI
         {
             if (!HasRepository())
                 return;
-            var repositoryPath = repositoryField.value;
+            var repositoryPath = RepositoryPath;
             RunRead(
                 "Querying repository locks",
                 () => client.GetLocksAsync(repositoryPath),
@@ -100,7 +107,7 @@ namespace LoreVcs.Unity.Editor.UI
             var paths = ParsePaths(lockPaths.value);
             if (!HasRepository() || paths.Count == 0)
                 return;
-            var repositoryPath = repositoryField.value;
+            var repositoryPath = RepositoryPath;
             RunMutation(
                 "Acquiring locks",
                 () => client.AcquireLocksAsync(repositoryPath, paths),
@@ -121,7 +128,7 @@ namespace LoreVcs.Unity.Editor.UI
             }
             if (paths.Count == 0)
                 return;
-            var repositoryPath = repositoryField.value;
+            var repositoryPath = RepositoryPath;
             RunMutation(
                 "Releasing owned locks",
                 () => client.ReleaseLocksAsync(repositoryPath, paths),

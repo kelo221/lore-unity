@@ -3,7 +3,7 @@ namespace LoreVcs.Unity.Editor
 {
     public static class LoreUnityInfo
     {
-        public const string PackageVersion = "0.2.2";
+        public const string PackageVersion = "0.3.0";
         public const string LoreVersion = "0.8.5";
         public const string LoreDotnetCommit =
             "cf220041a88fbe921c7bff34f40225b6a968e133";
