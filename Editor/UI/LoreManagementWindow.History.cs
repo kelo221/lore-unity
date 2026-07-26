@@ -11,13 +11,14 @@ namespace LoreVcs.Unity.Editor.UI
             new List<LoreRevisionChangeItem>();
         private MultiColumnListView historyList;
         private MultiColumnListView revisionChangeList;
-        private TextField revisionDiff;
+        private LoreDiffView revisionDiff;
         private TextField historyBranch;
         private IntegerField historyLength;
         private Label revisionMetadata;
 
         private void BuildHistoryTab()
         {
+            var pageHeader = CreatePageHeader("History");
             var toolbar = new VisualElement();
             toolbar.AddToClassList("lore-toolbar");
             historyBranch = new TextField("Branch")
@@ -28,22 +29,29 @@ namespace LoreVcs.Unity.Editor.UI
             historyLength.style.width = 150f;
             toolbar.Add(historyBranch);
             toolbar.Add(historyLength);
-            toolbar.Add(new Button(RefreshHistory) { text = "Load History" });
-            content.Add(toolbar);
+            var load = new Button(RefreshHistory) { text = "Load History" };
+            load.AddToClassList("lore-primary-button");
+            toolbar.Add(load);
+            pageHeader.Add(toolbar);
+            content.Add(pageHeader);
 
             var outer = new TwoPaneSplitView(
                 0,
-                300f,
-                TwoPaneSplitViewOrientation.Horizontal);
+                compactLayout ? 220f : 300f,
+                compactLayout
+                    ? TwoPaneSplitViewOrientation.Vertical
+                    : TwoPaneSplitViewOrientation.Horizontal);
+            outer.AddToClassList("lore-main-split");
             historyList = new MultiColumnListView
             {
                 itemsSource = revisionItems,
                 selectionType = SelectionType.Single,
                 showAlternatingRowBackgrounds =
-                    AlternatingRowBackground.ContentOnly,
-                fixedItemHeight = 22f
+                    AlternatingRowBackground.None,
+                fixedItemHeight = 28f
             };
             historyList.AddToClassList("lore-list");
+            historyList.AddToClassList("lore-card");
             historyList.columns.Add(new Column
             {
                 title = "Revision",
@@ -75,7 +83,9 @@ namespace LoreVcs.Unity.Editor.UI
 
             var details = new VisualElement();
             details.AddToClassList("lore-details");
+            details.AddToClassList("lore-card");
             revisionMetadata = new Label("Select a revision.");
+            revisionMetadata.AddToClassList("lore-revision-metadata");
             details.Add(revisionMetadata);
             revisionChangeList = new MultiColumnListView
             {
@@ -101,12 +111,7 @@ namespace LoreVcs.Unity.Editor.UI
                     BindLabel(element, revisionChanges[index].Path)
             });
             details.Add(revisionChangeList);
-            revisionDiff = new TextField("Unified revision diff")
-            {
-                multiline = true,
-                isReadOnly = true
-            };
-            revisionDiff.AddToClassList("lore-diff");
+            revisionDiff = new LoreDiffView();
             details.Add(revisionDiff);
             outer.Add(details);
             content.Add(outer);
@@ -119,7 +124,7 @@ namespace LoreVcs.Unity.Editor.UI
         {
             if (!HasRepository())
                 return;
-            var repositoryPath = repositoryField.value;
+            var repositoryPath = RepositoryPath;
             var branch = historyBranch.value;
             var length = (uint)System.Math.Max(1, historyLength.value);
             RunRead(
@@ -141,7 +146,7 @@ namespace LoreVcs.Unity.Editor.UI
         {
             if (!HasRepository() || string.IsNullOrWhiteSpace(revision))
                 return;
-            var repositoryPath = repositoryField.value;
+            var repositoryPath = RepositoryPath;
             RunRead(
                 "Loading revision " + ShortHash(revision),
                 () => client.GetRevisionAsync(repositoryPath, revision),
@@ -150,9 +155,9 @@ namespace LoreVcs.Unity.Editor.UI
                     revisionChanges.Clear();
                     revisionChanges.AddRange(details.Changes);
                     revisionChangeList.Rebuild();
-                    revisionDiff.value = string.IsNullOrWhiteSpace(details.Diff)
-                        ? "No textual diff is available for this revision."
-                        : details.Diff;
+                    revisionDiff.SetPatch(
+                        details.Diff,
+                        "No textual diff is available for this revision.");
 
                     var metadata = $"Revision {details.Number}  " +
                         ShortHash(details.Revision);

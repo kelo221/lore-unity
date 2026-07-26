@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 - 2026-07-26
+
+- Redesigned the management window with a GitHub Desktop-inspired adaptive
+  shell, project toolbar, workflow rail, and compact docked layout.
+- Bound the window to the open Unity project or nearest Lore-managed parent.
+- Added SDK-backed project repository creation and removed external repository
+  selection and recent-path preferences.
+- Added per-file staging toggles, mixed Stage All state, persistent commit
+  summary/description, and staged-count commit actions.
+- Added a virtualized colored unified-diff renderer shared by Changes and
+  History.
+- Restyled branches, comparison/merge, locks, and connections while preserving
+  operation-session and immutable merge-plan safety.
+
 ## 0.2.2 - 2026-07-26
 
 - Fixed operation completion releasing a replacement window session manager

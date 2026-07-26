@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using LoreVcs.Types.Args;
 using LoreVcs.Unity.Editor.UI;
 using NUnit.Framework;
 
@@ -19,21 +18,26 @@ namespace LoreVcs.Unity.Editor.Tests
             Directory.CreateDirectory(repositoryPath);
             try
             {
-                using (var globals = new LoreGlobalArgs
-                {
-                    RepositoryPath = repositoryPath,
-                    Offline = true
-                })
-                using (var args = new LoreRepositoryCreateArgs
-                {
-                    RepositoryUrl = Guid.NewGuid().ToString(),
-                    Description = "lore-unity EditMode integration test"
-                })
-                {
-                    await Lore.RepositoryCreate(globals, args).WaitAsync();
-                }
-
                 var client = new LoreEditorClient();
+                var created = await client.CreateRepositoryAsync(
+                    new LoreRepositoryCreateRequest
+                    {
+                        ProjectPath = repositoryPath,
+                        RepositoryUrl = Guid.NewGuid().ToString(),
+                        Description = "lore-unity EditMode integration test",
+                        Offline = true
+                    });
+                Assert.That(created.Path, Is.Not.Empty);
+                Assert.That(
+                    File.Exists(Path.Combine(
+                        repositoryPath,
+                        ".lore",
+                        "config.toml")),
+                    Is.True);
+
+                var context = LoreProjectRepositoryContext.Resolve(repositoryPath);
+                Assert.That(context.RepositoryRoot, Is.EqualTo(repositoryPath));
+
                 var assetPath = Path.Combine(repositoryPath, "sample.txt");
                 File.WriteAllText(assetPath, "first\n");
 

@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine.UIElements;
 
@@ -15,6 +14,7 @@ namespace LoreVcs.Unity.Editor.UI
 
         private void BuildBranchesTab()
         {
+            var pageHeader = CreatePageHeader("Branches");
             var toolbar = new VisualElement();
             toolbar.AddToClassList("lore-toolbar");
             toolbar.Add(new Button(RefreshBranches) { text = "Refresh" });
@@ -24,18 +24,22 @@ namespace LoreVcs.Unity.Editor.UI
             newBranchName = new TextField { label = "New branch" };
             newBranchName.AddToClassList("lore-grow");
             toolbar.Add(newBranchName);
-            toolbar.Add(new Button(CreateBranch) { text = "Create" });
-            content.Add(toolbar);
+            var create = new Button(CreateBranch) { text = "Create" };
+            create.AddToClassList("lore-primary-button");
+            toolbar.Add(create);
+            pageHeader.Add(toolbar);
+            content.Add(pageHeader);
 
             branchesList = new MultiColumnListView
             {
                 itemsSource = branchItems,
                 selectionType = SelectionType.Single,
                 showAlternatingRowBackgrounds =
-                    AlternatingRowBackground.ContentOnly,
-                fixedItemHeight = 22f
+                    AlternatingRowBackground.None,
+                fixedItemHeight = 28f
             };
             branchesList.AddToClassList("lore-list");
+            branchesList.AddToClassList("lore-card");
             branchesList.columns.Add(new Column
             {
                 title = "Branch",
@@ -87,13 +91,18 @@ namespace LoreVcs.Unity.Editor.UI
 
             var actions = new VisualElement();
             actions.AddToClassList("lore-toolbar");
+            actions.AddToClassList("lore-action-bar");
             actions.Add(new Button(SwitchBranch) { text = "Switch..." });
-            actions.Add(new Button(ArchiveBranch) { text = "Archive..." });
+            var archive = new Button(ArchiveBranch) { text = "Archive..." };
+            archive.AddToClassList("lore-danger-button");
+            actions.Add(archive);
             actions.Add(new Button(PushSelectedBranch) { text = "Push" });
-            actions.Add(new Button(CompareSelectedBranch)
+            var compare = new Button(CompareSelectedBranch)
             {
                 text = "Compare & Merge..."
-            });
+            };
+            compare.AddToClassList("lore-primary-button");
+            actions.Add(compare);
             content.Add(actions);
 
             if (HasRepository())
@@ -104,18 +113,24 @@ namespace LoreVcs.Unity.Editor.UI
         {
             if (!HasRepository())
                 return;
-            var repositoryPath = repositoryField.value;
+            var repositoryPath = RepositoryPath;
             var archived = includeArchivedBranches?.value ?? false;
+            var includeRemote = snapshot?.RemoteAvailable ?? false;
             RunRead(
                 "Refreshing branches",
                 async () =>
                 {
-                    var localTask =
-                        client.GetBranchesAsync(repositoryPath, false, archived);
-                    var remoteTask =
-                        client.GetBranchesAsync(repositoryPath, true, archived);
-                    await Task.WhenAll(localTask, remoteTask);
-                    return (Local: await localTask, Remote: await remoteTask);
+                    var local = await client.GetBranchesAsync(
+                        repositoryPath,
+                        false,
+                        archived);
+                    var remote = includeRemote
+                        ? await client.GetBranchesAsync(
+                            repositoryPath,
+                            true,
+                            archived)
+                        : System.Array.Empty<LoreBranchItem>();
+                    return (Local: local, Remote: remote);
                 },
                 result =>
                 {
@@ -140,7 +155,7 @@ namespace LoreVcs.Unity.Editor.UI
         {
             if (!HasRepository() || string.IsNullOrWhiteSpace(newBranchName.value))
                 return;
-            var repositoryPath = repositoryField.value;
+            var repositoryPath = RepositoryPath;
             var branch = newBranchName.value.Trim();
             RunMutation(
                 "Creating branch " + branch,
@@ -167,7 +182,7 @@ namespace LoreVcs.Unity.Editor.UI
             {
                 return;
             }
-            var repositoryPath = repositoryField.value;
+            var repositoryPath = RepositoryPath;
             RunMutation(
                 "Switching to " + branch.Name,
                 () => client.SwitchBranchAsync(repositoryPath, branch.Name),
@@ -191,7 +206,7 @@ namespace LoreVcs.Unity.Editor.UI
             {
                 return;
             }
-            var repositoryPath = repositoryField.value;
+            var repositoryPath = RepositoryPath;
             RunMutation(
                 "Archiving " + branch.Name,
                 () => client.ArchiveBranchAsync(repositoryPath, branch.Name),
@@ -203,7 +218,7 @@ namespace LoreVcs.Unity.Editor.UI
             var branch = SelectedBranch();
             if (branch == null || branch.Location == "REMOTE")
                 return;
-            var repositoryPath = repositoryField.value;
+            var repositoryPath = RepositoryPath;
             RunMutation(
                 "Pushing " + branch.Name,
                 () => client.PushAsync(repositoryPath, branch.Name),

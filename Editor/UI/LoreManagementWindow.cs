@@ -34,6 +34,10 @@ namespace LoreVcs.Unity.Editor.UI
         [SerializeField] private string selectedBranchName = string.Empty;
         [SerializeField] private string selectedRevision = string.Empty;
         [SerializeField] private string selectedLockPath = string.Empty;
+        [SerializeField] private string changesFilterState = string.Empty;
+        [SerializeField] private string commitSummaryState = string.Empty;
+        [SerializeField] private string commitDescriptionState = string.Empty;
+        [SerializeField] private float changesSidebarWidth = 336f;
 
         private readonly Dictionary<LoreWindowTab, ToolbarButton> tabButtons =
             new Dictionary<LoreWindowTab, ToolbarButton>();
@@ -41,10 +45,18 @@ namespace LoreVcs.Unity.Editor.UI
         private LoreMergePlanService mergePlanService;
         private LoreEditorSettings settings;
         private LoreRepositorySnapshot snapshot;
+        private LoreProjectRepositoryContext projectContext;
+        private VisualElement root;
         private VisualElement content;
         private VisualElement operationArea;
         private VisualElement navigationArea;
-        private TextField repositoryField;
+        private VisualElement topCommandBar;
+        private Label projectNameLabel;
+        private Label repositoryNameLabel;
+        private Label branchNameLabel;
+        private Label revisionNameLabel;
+        private Button syncButton;
+        private Button pushButton;
         private Label statusLabel;
         private ProgressBar progress;
         private VisualElement errorBox;
@@ -53,13 +65,18 @@ namespace LoreVcs.Unity.Editor.UI
         private bool mutationActive;
         private LoreOperationSessionManager operationSessions;
         private bool windowAlive;
+        private bool compactLayout;
+        private bool pendingLayoutRebuild;
+
+        private string RepositoryPath =>
+            projectContext?.RepositoryRoot ?? string.Empty;
 
         [MenuItem("Window/Version Control/Lore")]
         public static void Open()
         {
             var window = GetWindow<LoreManagementWindow>();
             window.titleContent = new GUIContent("Lore");
-            window.minSize = new Vector2(420f, 280f);
+            window.minSize = new Vector2(620f, 360f);
             window.Show();
         }
 
@@ -75,8 +92,13 @@ namespace LoreVcs.Unity.Editor.UI
             client = ClientFactory();
             client.ProgressChanged += OnClientProgress;
             mergePlanService = new LoreMergePlanService(client);
+            projectContext = LoreProjectRepositoryContext.Resolve(
+                Directory.GetParent(Application.dataPath)?.FullName ??
+                Application.dataPath);
+            compactLayout = position.width > 0f && position.width < 760f;
 
             rootVisualElement.Clear();
+            tabButtons.Clear();
             var tree = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(UxmlPath);
             if (tree != null)
                 tree.CloneTree(rootVisualElement);
@@ -87,26 +109,47 @@ namespace LoreVcs.Unity.Editor.UI
             if (style != null)
                 rootVisualElement.styleSheets.Add(style);
 
-            var root = rootVisualElement.Q<VisualElement>("lore-root");
+            root = rootVisualElement.Q<VisualElement>("lore-root");
             root.AddToClassList("lore-root");
-            navigationArea = new VisualElement();
-            BuildHeader(navigationArea);
+            root.EnableInClassList(
+                "lore-theme--dark",
+                EditorGUIUtility.isProSkin);
+            root.EnableInClassList(
+                "lore-theme--light",
+                !EditorGUIUtility.isProSkin);
+            root.EnableInClassList("lore-compact", compactLayout);
+
+            topCommandBar = root.Q<VisualElement>("top-command-bar");
+            navigationArea = root.Q<VisualElement>("workflow-navigation");
+            operationArea = root.Q<VisualElement>("content");
+            content = operationArea;
+            projectNameLabel = root.Q<Label>("project-name");
+            repositoryNameLabel = root.Q<Label>("repository-name");
+            branchNameLabel = root.Q<Label>("branch-name");
+            revisionNameLabel = root.Q<Label>("revision-name");
+            syncButton = root.Q<Button>("sync-button");
+            pushButton = root.Q<Button>("push-button");
+            statusLabel = root.Q<Label>("status-label");
+            progress = root.Q<ProgressBar>("operation-progress");
+            progress.style.display = DisplayStyle.None;
+            syncButton.clicked += Sync;
+            pushButton.clicked += PushCurrentBranch;
+            root.Q<VisualElement>("branch-tile")
+                .RegisterCallback<ClickEvent>(_ => SelectTab(LoreWindowTab.Branches));
+            root.Q<VisualElement>("project-tile")
+                .RegisterCallback<ClickEvent>(_ => EditorUtility.RevealInFinder(
+                    projectContext.IsRepository
+                        ? projectContext.RepositoryRoot
+                        : projectContext.ProjectRoot));
+
             BuildTabs(navigationArea);
-            root.Add(navigationArea);
+            UpdateProjectHeader();
 
             errorBox = BuildErrorBox();
             errorBox.style.display = DisplayStyle.None;
-            root.Add(errorBox);
+            root.Q<VisualElement>("error-slot").Add(errorBox);
 
-            operationArea = new VisualElement();
-            operationArea.AddToClassList("lore-content");
-            operationArea.AddToClassList("lore-grow");
-            content = operationArea;
-            root.Add(operationArea);
-            BuildStatus(root);
-
-            var detected = DetectInitialRepository();
-            SetRepository(detected, false);
+            root.RegisterCallback<GeometryChangedEvent>(OnRootGeometryChanged);
             SelectTab(selectedTab);
         }
 
@@ -119,41 +162,15 @@ namespace LoreVcs.Unity.Editor.UI
                 client.ProgressChanged -= OnClientProgress;
         }
 
-        private void BuildHeader(VisualElement root)
-        {
-            var header = new VisualElement();
-            header.AddToClassList("lore-header");
-            var row = new VisualElement();
-            row.AddToClassList("lore-repository-row");
-            repositoryField = new TextField("Repository");
-            repositoryField.isReadOnly = true;
-            repositoryField.AddToClassList("lore-repository-field");
-            row.Add(repositoryField);
-
-            var recent = new ToolbarMenu { text = "Recent" };
-            var recentPaths = settings.Data.RecentRepositories;
-            for (var i = 0; i < recentPaths.Count; i++)
-            {
-                var path = recentPaths[i];
-                recent.menu.AppendAction(path, _ => SetRepository(path, true));
-            }
-            row.Add(recent);
-            row.Add(new Button(BrowseRepository) { text = "Browse..." });
-            header.Add(row);
-            root.Add(header);
-        }
-
         private void BuildTabs(VisualElement root)
         {
-            var tabs = new VisualElement();
-            tabs.AddToClassList("lore-tabs");
-            AddTabButton(tabs, LoreWindowTab.Changes, "Changes");
-            AddTabButton(tabs, LoreWindowTab.Branches, "Branches");
-            AddTabButton(tabs, LoreWindowTab.History, "History");
-            AddTabButton(tabs, LoreWindowTab.Locks, "Locks");
-            AddTabButton(tabs, LoreWindowTab.Connections, "Connections");
-            AddTabButton(tabs, LoreWindowTab.CompareMerge, "Compare & Merge");
-            root.Add(tabs);
+            root.Clear();
+            AddTabButton(root, LoreWindowTab.Changes, "Changes");
+            AddTabButton(root, LoreWindowTab.History, "History");
+            AddTabButton(root, LoreWindowTab.Branches, "Branches");
+            AddTabButton(root, LoreWindowTab.CompareMerge, "Compare & Merge");
+            AddTabButton(root, LoreWindowTab.Locks, "Locks");
+            AddTabButton(root, LoreWindowTab.Connections, "Connections");
         }
 
         private void AddTabButton(
@@ -167,32 +184,17 @@ namespace LoreVcs.Unity.Editor.UI
             parent.Add(button);
         }
 
-        private void BuildStatus(VisualElement root)
-        {
-            var footer = new VisualElement();
-            footer.AddToClassList("lore-status");
-            statusLabel = new Label("Ready");
-            statusLabel.AddToClassList("lore-status-label");
-            progress = new ProgressBar
-            {
-                lowValue = 0f,
-                highValue = 100f,
-                value = 50f
-            };
-            progress.style.width = 180f;
-            progress.style.display = DisplayStyle.None;
-            footer.Add(statusLabel);
-            footer.Add(progress);
-            root.Add(footer);
-        }
-
         private VisualElement BuildErrorBox()
         {
             var box = new VisualElement();
             box.AddToClassList("lore-error");
             errorLabel = new Label();
             box.Add(errorLabel);
-            var details = new Foldout { text = "Details" };
+            var details = new Foldout
+            {
+                text = "Details",
+                value = false
+            };
             errorDetails = new TextField
             {
                 multiline = true,
@@ -202,54 +204,6 @@ namespace LoreVcs.Unity.Editor.UI
             details.Add(errorDetails);
             box.Add(details);
             return box;
-        }
-
-        private string DetectInitialRepository()
-        {
-            var configured = settings.Data.ActiveRepository;
-            if (LoreEditorUtilities.IsRepository(configured))
-                return configured;
-
-            var projectRoot = Directory.GetParent(Application.dataPath)?.FullName;
-            return LoreEditorUtilities.FindRepositoryRoot(projectRoot);
-        }
-
-        private void BrowseRepository()
-        {
-            var start = string.IsNullOrWhiteSpace(repositoryField.value)
-                ? Directory.GetParent(Application.dataPath)?.FullName
-                : repositoryField.value;
-            var selected = EditorUtility.OpenFolderPanel(
-                "Select Lore working tree",
-                start,
-                string.Empty);
-            if (string.IsNullOrWhiteSpace(selected))
-                return;
-
-            var root = LoreEditorUtilities.FindRepositoryRoot(selected);
-            if (string.IsNullOrWhiteSpace(root))
-            {
-                ShowError(
-                    "The selected folder is not inside a Lore working tree.",
-                    "Expected .lore/config.toml in the folder or a parent.");
-                return;
-            }
-            SetRepository(root, true);
-        }
-
-        private void SetRepository(string repositoryPath, bool remember)
-        {
-            if (mutationActive)
-                return;
-
-            repositoryPath = repositoryPath ?? string.Empty;
-            repositoryField.value = repositoryPath;
-            if (remember && LoreEditorUtilities.IsRepository(repositoryPath))
-                settings.SetActiveRepository(repositoryPath);
-
-            snapshot = null;
-            InvalidateMergePlan();
-            SelectTab(selectedTab);
         }
 
         private void SelectTab(LoreWindowTab tab)
@@ -269,6 +223,32 @@ namespace LoreVcs.Unity.Editor.UI
                 return;
             content.Clear();
             ClearError();
+            if (!projectContext.IsRepository &&
+                tab != LoreWindowTab.Connections)
+            {
+                BuildProjectOnboarding();
+                return;
+            }
+            if (projectContext.IsRepository &&
+                snapshot == null &&
+                tab != LoreWindowTab.Changes)
+            {
+                var loading = new Label("Loading project status…");
+                loading.AddToClassList("lore-empty-state");
+                content.Add(loading);
+                var repositoryPath = RepositoryPath;
+                RunRead(
+                    "Loading project status",
+                    () => client.GetStatusAsync(repositoryPath, false),
+                    result =>
+                    {
+                        snapshot = result;
+                        UpdateProjectHeader();
+                        SelectTab(tab);
+                    });
+                return;
+            }
+
             switch (tab)
             {
                 case LoreWindowTab.Changes:
@@ -294,12 +274,59 @@ namespace LoreVcs.Unity.Editor.UI
 
         private bool HasRepository()
         {
-            if (LoreEditorUtilities.IsRepository(repositoryField.value))
+            if (projectContext != null && projectContext.IsRepository)
                 return true;
             ShowError(
-                "Select a Lore working tree to use this tab.",
-                "A Lore working tree contains .lore/config.toml.");
+                "This Unity project is not a Lore working tree.",
+                "Create a Lore repository for the open Unity project first.");
             return false;
+        }
+
+        private void UpdateProjectHeader()
+        {
+            projectNameLabel.text = projectContext.ProjectName;
+            if (projectContext.IsRepository)
+            {
+                repositoryNameLabel.text =
+                    projectContext.RepositoryName +
+                    (projectContext.ProjectRelativePath == "."
+                        ? string.Empty
+                        : "  ·  " + projectContext.ProjectRelativePath);
+            }
+            else
+            {
+                repositoryNameLabel.text = "Not initialized";
+            }
+
+            branchNameLabel.text = snapshot?.BranchName ?? "—";
+            revisionNameLabel.text = snapshot == null
+                ? (projectContext.IsRepository
+                    ? "Status not loaded"
+                    : "No Lore working tree")
+                : "Revision " + snapshot.RevisionNumber;
+            syncButton.SetEnabled(
+                projectContext.IsRepository && !mutationActive);
+            pushButton.SetEnabled(
+                projectContext.IsRepository &&
+                !mutationActive &&
+                snapshot != null &&
+                snapshot.LocalAhead);
+        }
+
+        private void OnRootGeometryChanged(GeometryChangedEvent change)
+        {
+            var compact = change.newRect.width < 760f;
+            if (compact == compactLayout)
+                return;
+
+            compactLayout = compact;
+            root.EnableInClassList("lore-compact", compactLayout);
+            if (mutationActive)
+            {
+                pendingLayoutRebuild = true;
+                return;
+            }
+            SelectTab(selectedTab);
         }
 
         private void RunRead<T>(
@@ -319,7 +346,7 @@ namespace LoreVcs.Unity.Editor.UI
             if (sessions == null)
                 return;
 
-            var repositoryPath = repositoryField?.value ?? string.Empty;
+            var repositoryPath = RepositoryPath;
             var session = await sessions.BeginReadAsync(
                 repositoryPath,
                 operationName);
@@ -369,7 +396,7 @@ namespace LoreVcs.Unity.Editor.UI
 
             mutationActive = true;
             SetMutationUiLocked(true);
-            var repositoryPath = repositoryField?.value ?? string.Empty;
+            var repositoryPath = RepositoryPath;
             var session = await sessions.BeginMutationAsync(
                 repositoryPath,
                 operationName);
@@ -411,6 +438,12 @@ namespace LoreVcs.Unity.Editor.UI
                     SetMutationUiLocked(mutationActive);
                     if (wasCurrent)
                         ClearOperation(false);
+                    UpdateProjectHeader();
+                    if (!mutationActive && pendingLayoutRebuild)
+                    {
+                        pendingLayoutRebuild = false;
+                        SelectTab(selectedTab);
+                    }
                 }
             }
 
@@ -436,6 +469,7 @@ namespace LoreVcs.Unity.Editor.UI
 
         private void SetMutationUiLocked(bool locked)
         {
+            topCommandBar?.SetEnabled(!locked);
             navigationArea?.SetEnabled(!locked);
             operationArea?.SetEnabled(!locked);
         }
@@ -522,6 +556,19 @@ namespace LoreVcs.Unity.Editor.UI
             };
         }
 
+        private static VisualElement CreatePageHeader(string title)
+        {
+            var header = new VisualElement();
+            header.AddToClassList("lore-page-header");
+            var label = new Label(title);
+            label.AddToClassList("lore-page-title");
+            header.Add(label);
+            var spacer = new VisualElement();
+            spacer.AddToClassList("lore-grow");
+            header.Add(spacer);
+            return header;
+        }
+
         private static void BindLabel(VisualElement element, string text)
         {
             ((Label)element).text = text ?? string.Empty;
@@ -540,7 +587,12 @@ namespace LoreVcs.Unity.Editor.UI
             operationArea != null && operationArea.enabledSelf;
         internal bool NavigationEnabledForTests =>
             navigationArea != null && navigationArea.enabledSelf;
-        internal string RepositoryForTests => repositoryField?.value ?? string.Empty;
+        internal string RepositoryForTests => RepositoryPath;
+        internal bool CompactLayoutForTests => compactLayout;
+        internal bool DarkThemeForTests =>
+            root != null && root.ClassListContains("lore-theme--dark");
+        internal string CommitSummaryForTests => commitSummaryState;
+        internal string CommitDescriptionForTests => commitDescriptionState;
         internal long ActiveOperationIdForTests =>
             operationSessions?.ActiveSessionId ?? 0;
 
@@ -561,7 +613,23 @@ namespace LoreVcs.Unity.Editor.UI
 
         internal void SetRepositoryForTests(string repositoryPath)
         {
-            SetRepository(repositoryPath, false);
+            if (mutationActive)
+                return;
+            projectContext = LoreProjectRepositoryContext.Resolve(repositoryPath);
+            UpdateProjectHeader();
+            SelectTab(selectedTab);
+        }
+
+        internal void SetCompactLayoutForTests(bool compact)
+        {
+            compactLayout = compact;
+            root?.EnableInClassList("lore-compact", compact);
+        }
+
+        internal void SetCommitDraftForTests(string summary, string description)
+        {
+            commitSummaryState = summary ?? string.Empty;
+            commitDescriptionState = description ?? string.Empty;
         }
 
         internal bool ApplyProgressForTests(long sessionId, string message)

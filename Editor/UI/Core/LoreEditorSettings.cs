@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using UnityEditor;
 using UnityEngine;
 
@@ -8,8 +7,6 @@ namespace LoreVcs.Unity.Editor.UI
     internal sealed class LoreEditorSettings
     {
         private const string EditorPrefsKey = "com.kelo221.lore-editor.settings.v1";
-        private const int RecentRepositoryLimit = 8;
-
         private readonly LoreEditorSettingsData data;
 
         public LoreEditorSettingsData Data => data;
@@ -39,25 +36,6 @@ namespace LoreVcs.Unity.Editor.UI
             }
         }
 
-        public void SetActiveRepository(string path)
-        {
-            if (string.IsNullOrWhiteSpace(path))
-                return;
-
-            var normalized = Path.GetFullPath(path);
-            data.ActiveRepository = normalized;
-            data.RecentRepositories.RemoveAll(
-                item => string.Equals(item, normalized, StringComparison.OrdinalIgnoreCase));
-            data.RecentRepositories.Insert(0, normalized);
-            if (data.RecentRepositories.Count > RecentRepositoryLimit)
-            {
-                data.RecentRepositories.RemoveRange(
-                    RecentRepositoryLimit,
-                    data.RecentRepositories.Count - RecentRepositoryLimit);
-            }
-            Save();
-        }
-
         public void UpsertProfile(string id, string name, string endpoint)
         {
             LoreServerProfile profile = null;
@@ -85,7 +63,9 @@ namespace LoreVcs.Unity.Editor.UI
         public void RemoveProfile(string id)
         {
             data.Profiles.RemoveAll(profile => profile.Id == id);
-            data.ActiveProfileId = data.Profiles.Count > 0 ? data.Profiles[0].Id : string.Empty;
+            if (data.Profiles.Count == 0)
+                data.Profiles.Add(new LoreServerProfile());
+            data.ActiveProfileId = data.Profiles[0].Id;
             Save();
         }
 

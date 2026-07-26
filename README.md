@@ -16,7 +16,7 @@ isolating all managed and native code from Unity Players.
 In Unity Package Manager, install:
 
 ```text
-https://github.com/kelo221/lore-unity.git#v0.2.2
+https://github.com/kelo221/lore-unity.git#v0.3.0
 ```
 
 Code using Lore must live in an Editor-only assembly and reference
@@ -26,7 +26,9 @@ Code using Lore must live in an Editor-only assembly and reference
 
 Open **Window > Version Control > Lore** for the daily Lore workflow:
 
-- inspect changes and unified diffs, stage, unstage, reset, commit, sync, and push;
+- manage the open Unity project or its nearest Lore-managed parent;
+- create a Lore repository for an uninitialized Unity project through the SDK;
+- inspect colored unified diffs, stage from the file list, commit, sync, and push;
 - create, switch, archive, push, compare, and merge branches;
 - browse revision history and revision diffs;
 - acquire, inspect, and release file locks;
@@ -40,6 +42,10 @@ Lore's [review tooling roadmap](https://epicgames.github.io/lore/roadmap/#web-cl
 Profiles store only their name and endpoint in `EditorPrefs`. Credentials stay
 in Lore's credential store. The window never invokes the Lore CLI, changes
 server configuration, or manages the `loreserver` process.
+
+The window intentionally has no arbitrary repository selector. Clone operations
+create another working tree, but the window always remains scoped to the Unity
+project currently open in the Editor.
 
 The UI assembly, `LoreVcs.Unity.Editor.UI`, auto-loads in the Editor and
 references the engine-free `LoreVcs.Unity.Editor` binding assembly. Neither is

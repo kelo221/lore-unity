@@ -260,13 +260,18 @@ namespace LoreVcs.Unity.Editor.Tests
         {
             LoreManagementWindow.ClientFactory = () => new SafetyFakeClient();
             var window = ScriptableObject.CreateInstance<LoreManagementWindow>();
+            var repositoryPath = Path.Combine(
+                Path.GetTempPath(),
+                "lore-merge-plan-test-" + Guid.NewGuid().ToString("N"));
             try
             {
+                Directory.CreateDirectory(Path.Combine(repositoryPath, ".lore"));
+                File.WriteAllText(
+                    Path.Combine(repositoryPath, ".lore", "config.toml"),
+                    string.Empty);
                 window.CreateGUI();
+                window.SetRepositoryForTests(repositoryPath);
                 window.SelectTabForTests(LoreWindowTab.CompareMerge);
-                var repositoryPath = Path.Combine(
-                    Path.GetTempPath(),
-                    "lore-merge-plan-test");
                 window.SetMergePlanForTests(new LoreMergePlan(
                     repositoryPath,
                     "feature-a",
@@ -285,6 +290,8 @@ namespace LoreVcs.Unity.Editor.Tests
             finally
             {
                 UnityEngine.Object.DestroyImmediate(window);
+                if (Directory.Exists(repositoryPath))
+                    Directory.Delete(repositoryPath, true);
             }
         }
 
@@ -304,6 +311,12 @@ namespace LoreVcs.Unity.Editor.Tests
                 remove { }
             }
 
+            public Task<LoreRepositoryCreateResult> CreateRepositoryAsync(
+                LoreRepositoryCreateRequest request) =>
+                Task.FromResult(new LoreRepositoryCreateResult
+                {
+                    Path = request.ProjectPath
+                });
             public Task<IReadOnlyList<LoreBranchItem>> GetBranchesAsync(
                 string p,
                 bool r,
