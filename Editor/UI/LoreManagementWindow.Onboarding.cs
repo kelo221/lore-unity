@@ -76,7 +76,9 @@ namespace LoreVcs.Unity.Editor.UI
 
             onboardingIdentity = new TextField("Identity (optional)");
             onboardingIdentity.tooltip =
-                "Stored by Lore in the repository configuration; never used for tokens.";
+                "Leave blank to use the cached Lore sign-in. On protected servers, " +
+                "an explicit value must be the Lore user ID. Tokens remain in " +
+                "Lore's credential store.";
             card.Add(onboardingIdentity);
 
             onboardingConnectionState = new Label("Connection not tested");
@@ -112,14 +114,7 @@ namespace LoreVcs.Unity.Editor.UI
                 () => client.TestConnectionAsync(profile.Endpoint),
                 result =>
                 {
-                    onboardingConnectionState.text = result.Reachable
-                        ? (result.Authenticated
-                            ? "Connected and authenticated" +
-                              (string.IsNullOrWhiteSpace(result.UserName)
-                                  ? string.Empty
-                                  : " as " + result.UserName)
-                            : "Connected; authentication may be required")
-                        : "Server unreachable";
+                    onboardingConnectionState.text = result.Message;
                 });
         }
 

@@ -151,13 +151,30 @@ namespace LoreVcs.Unity.Editor.UI
         public string ActiveProfileId = string.Empty;
     }
 
-    internal sealed class LoreConnectionState
+    internal enum LoreConnectionState
+    {
+        Unreachable,
+        ReachableAuthenticationNotConfigured,
+        ReachableSignedOut,
+        AuthenticatedUnauthorized,
+        Ready
+    }
+
+    internal sealed class LoreConnectionResult
     {
         public string Endpoint { get; set; } = string.Empty;
-        public bool Reachable { get; set; }
-        public bool Authenticated { get; set; }
+        public LoreConnectionState State { get; set; }
+        public string BrokerAuthUrl { get; set; } = string.Empty;
+        public string BrokerHost { get; set; } = string.Empty;
+        public string UserId { get; set; } = string.Empty;
         public string UserName { get; set; } = string.Empty;
+        public string CorrelationId { get; set; } = string.Empty;
         public string Message { get; set; } = string.Empty;
+
+        public bool Reachable => State != LoreConnectionState.Unreachable;
+        public bool Authenticated =>
+            State == LoreConnectionState.AuthenticatedUnauthorized ||
+            State == LoreConnectionState.Ready;
     }
 
     internal sealed class LoreRemoteRepository
@@ -169,11 +186,36 @@ namespace LoreVcs.Unity.Editor.UI
     internal sealed class LoreOperationException : Exception
     {
         public string UserMessage { get; }
+        public int ErrorCode { get; }
+        public uint ErrorCategory { get; }
+        public IReadOnlyList<string> Details { get; }
+        public string CorrelationId { get; }
 
         public LoreOperationException(string userMessage, Exception inner)
+            : this(
+                userMessage,
+                inner,
+                0,
+                0,
+                Array.Empty<string>(),
+                string.Empty)
+        {
+        }
+
+        public LoreOperationException(
+            string userMessage,
+            Exception inner,
+            int errorCode,
+            uint errorCategory,
+            IReadOnlyList<string> details,
+            string correlationId)
             : base(userMessage, inner)
         {
             UserMessage = userMessage;
+            ErrorCode = errorCode;
+            ErrorCategory = errorCategory;
+            Details = details ?? Array.Empty<string>();
+            CorrelationId = correlationId ?? string.Empty;
         }
     }
 }

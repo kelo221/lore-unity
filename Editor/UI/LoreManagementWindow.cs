@@ -524,7 +524,21 @@ namespace LoreVcs.Unity.Editor.UI
             var userMessage = operationException != null
                 ? operationException.UserMessage
                 : LoreEditorUtilities.FriendlyError(exception);
-            ShowError(userMessage, exception.ToString());
+            var details = exception.ToString();
+            if (operationException != null)
+            {
+                if (operationException.ErrorCode != 0)
+                    details += "\nLore error code: " + operationException.ErrorCode;
+                if (operationException.ErrorCategory != 0)
+                    details += "\nLore error category: " +
+                        operationException.ErrorCategory;
+                if (!string.IsNullOrWhiteSpace(operationException.CorrelationId))
+                    details += "\nCorrelation ID: " +
+                        operationException.CorrelationId;
+                for (var i = 0; i < operationException.Details.Count; i++)
+                    details += "\n" + operationException.Details[i];
+            }
+            ShowError(userMessage, details);
             statusLabel.text = "Lore operation failed";
         }
 

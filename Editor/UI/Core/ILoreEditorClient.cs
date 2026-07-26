@@ -50,8 +50,12 @@ namespace LoreVcs.Unity.Editor.UI
         Task AcquireLocksAsync(string repositoryPath, IReadOnlyList<string> paths);
         Task ReleaseLocksAsync(string repositoryPath, IReadOnlyList<string> paths);
 
-        Task<LoreConnectionState> TestConnectionAsync(string endpoint);
-        Task<LoreConnectionState> LoginAsync(string endpoint);
+        Task<LoreConnectionResult> TestConnectionAsync(string endpoint);
+        Task<LoreConnectionResult> LoginAsync(string endpoint);
+        Task<LoreConnectionResult> LoginWithExternalTokenAsync(
+            string endpoint,
+            string token,
+            string tokenType);
         Task LogoutAsync(string endpoint);
         Task<IReadOnlyList<LoreRemoteRepository>> ListRepositoriesAsync(string endpoint);
         Task CloneAsync(string repositoryUrl, string destination);

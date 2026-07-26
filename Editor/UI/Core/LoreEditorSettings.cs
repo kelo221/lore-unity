@@ -53,6 +53,13 @@ namespace LoreVcs.Unity.Editor.UI
                 profile = new LoreServerProfile();
                 data.Profiles.Add(profile);
             }
+            else if (!string.Equals(
+                profile.Endpoint,
+                endpoint,
+                StringComparison.OrdinalIgnoreCase))
+            {
+                LoreAuthEndpointCache.Clear(profile.Endpoint);
+            }
 
             profile.Name = string.IsNullOrWhiteSpace(name) ? endpoint : name.Trim();
             profile.Endpoint = endpoint.Trim();
@@ -62,6 +69,14 @@ namespace LoreVcs.Unity.Editor.UI
 
         public void RemoveProfile(string id)
         {
+            for (var i = 0; i < data.Profiles.Count; i++)
+            {
+                if (data.Profiles[i].Id == id)
+                {
+                    LoreAuthEndpointCache.Clear(data.Profiles[i].Endpoint);
+                    break;
+                }
+            }
             data.Profiles.RemoveAll(profile => profile.Id == id);
             if (data.Profiles.Count == 0)
                 data.Profiles.Add(new LoreServerProfile());
