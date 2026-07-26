@@ -41,7 +41,7 @@ namespace LoreVcs.Unity.Editor.UI
             for (var i = 0; i < onboardingProfiles.Count; i++)
             {
                 var profile = onboardingProfiles[i];
-                profileChoices.Add(profile.Name + "  ·  " + profile.Endpoint);
+                profileChoices.Add(profile.Name);
                 if (profile.Id == settings.Data.ActiveProfileId)
                     selectedIndex = i;
             }
