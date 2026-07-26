@@ -375,7 +375,8 @@ namespace LoreVcs.Unity.Editor.UI
                 operationName);
             if (session == null)
             {
-                if (ReferenceEquals(operationSessions, sessions))
+                if (windowAlive &&
+                    ReferenceEquals(operationSessions, sessions))
                 {
                     mutationActive = sessions.HasMutation;
                     SetMutationUiLocked(mutationActive);
@@ -403,7 +404,8 @@ namespace LoreVcs.Unity.Editor.UI
             {
                 var wasCurrent = IsCurrentSession(sessions, session);
                 sessions.Complete(session);
-                if (ReferenceEquals(operationSessions, sessions))
+                if (windowAlive &&
+                    ReferenceEquals(operationSessions, sessions))
                 {
                     mutationActive = sessions.HasMutation;
                     SetMutationUiLocked(mutationActive);
@@ -461,9 +463,9 @@ namespace LoreVcs.Unity.Editor.UI
             string message)
         {
             if (!windowAlive ||
+                sessions == null ||
                 !ReferenceEquals(operationSessions, sessions) ||
                 string.IsNullOrWhiteSpace(message) ||
-                sessions == null ||
                 !sessions.IsActive(sessionId))
             {
                 return false;
