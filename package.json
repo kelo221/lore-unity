@@ -1,0 +1,16 @@
+{
+  "name": "com.kelo221.lore-editor",
+  "version": "0.1.0",
+  "displayName": "Lore Editor SDK",
+  "description": "Editor-only Unity bindings for Epic Games Lore.",
+  "unity": "6000.0",
+  "author": {
+    "name": "kelo221"
+  },
+  "keywords": [
+    "lore",
+    "version-control",
+    "editor"
+  ],
+  "license": "MIT"
+}

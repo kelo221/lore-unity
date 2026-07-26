@@ -1,0 +1,21 @@
+{
+  "name": "LoreVcs.Unity.Editor.Tests",
+  "rootNamespace": "LoreVcs.Unity.Editor.Tests",
+  "references": [
+    "LoreVcs.Unity.Editor"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ],
+  "noEngineReferences": false
+}

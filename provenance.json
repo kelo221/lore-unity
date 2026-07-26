@@ -1,0 +1,15 @@
+{
+  "loreVersion": "0.8.5",
+  "loreRelease": "https://github.com/EpicGames/lore/releases/tag/v0.8.5",
+  "loreDotnetRepository": "https://github.com/EpicGames/lore-dotnet",
+  "loreDotnetCommit": "cf220041a88fbe921c7bff34f40225b6a968e133",
+  "generatedAtUtc": "2026-07-26T09:33:24.2097116Z",
+  "platforms": [
+    "win-x64",
+    "linux-x64"
+  ],
+  "artifacts": {
+    "windowsSha256": "ec831746aef7e2c59b1f7e4d73158e0a9222fec0f14da97c0283b383a85e8329",
+    "linuxSha256": "6f5142ffd0a76b3d86b236e06280fb332a2805800df7b2fc2abe36fa29dfb6c8"
+  }
+}
