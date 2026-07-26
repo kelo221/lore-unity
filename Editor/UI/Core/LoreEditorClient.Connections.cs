@@ -108,19 +108,20 @@ namespace LoreVcs.Unity.Editor.UI
                 return result;
             }
 
-            result.State = LoreConnectionState.Ready;
-            if (identity == null)
+            if (identity == null ||
+                string.IsNullOrWhiteSpace(identity.UserId))
             {
+                result.State = LoreConnectionState.AccountSelectionRequired;
                 result.Message =
-                    "Ready — repository access granted, but the active broker identity is ambiguous.";
+                    "Lore account selection is required before authenticated operations.";
+                return result;
             }
-            else
-            {
-                result.Message = string.IsNullOrWhiteSpace(result.UserName)
-                    ? "Ready — authenticated." + BrokerSuffix(result.BrokerHost)
-                    : "Ready — authenticated as " + result.UserName + "." +
-                      BrokerSuffix(result.BrokerHost);
-            }
+
+            result.State = LoreConnectionState.Ready;
+            result.Message = string.IsNullOrWhiteSpace(result.UserName)
+                ? "Ready — authenticated." + BrokerSuffix(result.BrokerHost)
+                : "Ready — authenticated as " + result.UserName + "." +
+                  BrokerSuffix(result.BrokerHost);
             return result;
         }
 
@@ -180,6 +181,12 @@ namespace LoreVcs.Unity.Editor.UI
     internal sealed class LoreSdkErrorCapture
     {
         private readonly List<string> details = new List<string>();
+        private readonly IReadOnlyList<string> secrets;
+
+        public LoreSdkErrorCapture(IReadOnlyList<string> secrets = null)
+        {
+            this.secrets = secrets;
+        }
 
         public int ErrorCode { get; private set; }
         public uint ErrorCategory { get; private set; }
@@ -204,7 +211,9 @@ namespace LoreVcs.Unity.Editor.UI
 
             var error = complete.Error;
             ErrorCode = error.ErrorCode != 0 ? error.ErrorCode : complete.Status;
-            Message = error.Message ?? string.Empty;
+            Message = LoreSecretRedactor.Redact(
+                error.Message ?? string.Empty,
+                secrets);
             AddDetail(Message);
             var trace = error.TraceLocations;
             for (var i = 0; i < trace.Length; i++)
@@ -225,9 +234,15 @@ namespace LoreVcs.Unity.Editor.UI
         {
             var code = ErrorCode != 0 ? ErrorCode : inner.ReturnCode;
             var userMessage = UserMessage(code, target);
+            Exception safeInner = inner;
+            if (secrets != null)
+            {
+                safeInner = new InvalidOperationException(
+                    LoreSecretRedactor.Redact(inner.ToString(), secrets));
+            }
             return new LoreOperationException(
                 userMessage,
-                inner,
+                safeInner,
                 code,
                 ErrorCategory,
                 details.ToArray(),
@@ -259,6 +274,7 @@ namespace LoreVcs.Unity.Editor.UI
 
         private void AddDetail(string detail)
         {
+            detail = LoreSecretRedactor.Redact(detail, secrets);
             if (string.IsNullOrWhiteSpace(detail) || details.Contains(detail))
                 return;
             details.Add(detail);
@@ -271,12 +287,14 @@ namespace LoreVcs.Unity.Editor.UI
 
         public Task<LoreConnectionResult> TestConnectionAsync(string endpoint)
         {
+            ValidateEndpoint(endpoint);
             return ConvertErrorsAsync(() =>
                 TestConnectionCoreAsync(endpoint, NewCorrelationId()));
         }
 
         public Task<LoreConnectionResult> LoginAsync(string endpoint)
         {
+            ValidateEndpoint(endpoint);
             return ConvertErrorsAsync(async () =>
             {
                 var correlationId = NewCorrelationId();
@@ -294,60 +312,122 @@ namespace LoreVcs.Unity.Editor.UI
                 var before = await GetAuthIdentitiesAsync(correlationId);
                 var userId = string.Empty;
                 var userName = string.Empty;
-                using var globals = AuthGlobals(correlationId);
-                using var args = new LoreAuthLoginInteractiveArgs
+                var browserPolicyFailure =
+                    new TaskCompletionSource<string>(
+                        TaskCreationOptions.RunContinuationsAsynchronously);
+                var globals = AuthGlobals(correlationId, selectedUserId);
+                var args = new LoreAuthLoginInteractiveArgs
                 {
                     RemoteUrl = endpoint,
                     NoBrowser = true
                 };
-                await WaitWithStructuredErrors(
-                    Lore.AuthLoginInteractive(globals, args),
-                    correlationId,
-                    LoreFailureTarget.Broker,
-                    (loreEvent, _) =>
-                    {
-                        if (loreEvent.Tag == LoreEventTag.AUTH_URL)
+                var cleanupHandedOff = false;
+                try
+                {
+                    var authentication = WaitWithStructuredErrors(
+                        Lore.AuthLoginInteractive(globals, args),
+                        correlationId,
+                        LoreFailureTarget.Broker,
+                        (loreEvent, _) =>
                         {
-                            using var data =
-                                loreEvent.GetData<LoreAuthUrlEventDataFFI>();
-                            var url = data.Url;
-                            EditorApplication.delayCall += () =>
+                            if (loreEvent.Tag == LoreEventTag.AUTH_URL)
                             {
-                                if (!string.IsNullOrWhiteSpace(url))
+                                using var data =
+                                    loreEvent.GetData<LoreAuthUrlEventDataFFI>();
+                                var url = data.Url;
+                                var validation = LoreBrowserLoginPolicy.Validate(
+                                    url,
+                                    trustedLoginHost,
+                                    selectedBrokerAuthUrl);
+                                if (validation.Decision ==
+                                    LoreBrowserLoginDecision.Reject)
+                                {
+                                    browserPolicyFailure.TrySetResult(
+                                        validation.Message);
+                                    return;
+                                }
+
+                                EditorApplication.delayCall += () =>
+                                {
+                                    if (validation.Decision ==
+                                            LoreBrowserLoginDecision.ConfirmHost &&
+                                        !EditorUtility.DisplayDialog(
+                                            "Open Lore sign-in page?",
+                                            validation.Message +
+                                            "\n\nContinue only if you trust this host.",
+                                            "Open",
+                                            "Cancel"))
+                                    {
+                                        browserPolicyFailure.TrySetResult(
+                                            "Lore browser sign-in was cancelled before opening an untrusted host.");
+                                        return;
+                                    }
+
+                                    trustedLoginHost = validation.Host;
                                     Application.OpenURL(url);
-                            };
-                        }
-                        else if (loreEvent.Tag == LoreEventTag.AUTH_USER_INFO)
-                        {
-                            using var data =
-                                loreEvent.GetData<LoreAuthUserInfoEventDataFFI>();
-                            userId = data.Id;
-                            userName = data.Name;
-                        }
-                    });
+                                };
+                            }
+                            else if (loreEvent.Tag == LoreEventTag.AUTH_USER_INFO)
+                            {
+                                using var data =
+                                    loreEvent.GetData<LoreAuthUserInfoEventDataFFI>();
+                                userId = data.Id;
+                                userName = data.Name;
+                            }
+                        });
+
+                    var browserError = await AwaitInteractiveLoginDecisionAsync(
+                        authentication,
+                        browserPolicyFailure.Task);
+                    if (!string.IsNullOrWhiteSpace(browserError))
+                    {
+                        _ = ObserveAndDisposeInteractiveLoginAsync(
+                            authentication,
+                            globals,
+                            args);
+                        cleanupHandedOff = true;
+                        throw new LoreOperationException(
+                            browserError,
+                            new InvalidOperationException(browserError),
+                            0,
+                            0,
+                            Array.Empty<string>(),
+                            correlationId);
+                    }
+                }
+                finally
+                {
+                    if (!cleanupHandedOff)
+                    {
+                        args.Dispose();
+                        globals.Dispose();
+                    }
+                }
 
                 await CacheLoginIdentityAsync(
                     endpoint,
                     before,
                     userId,
                     correlationId);
-                return await TestConnectionCoreAsync(
+                var result = await TestConnectionCoreAsync(
                     endpoint,
                     correlationId,
                     userId,
                     userName);
+                result.LoginHost = trustedLoginHost;
+                return result;
             });
         }
 
         public Task<LoreConnectionResult> LoginWithExternalTokenAsync(
             string endpoint,
             string token,
-            string tokenType)
+            LoreExternalTokenKind tokenKind)
         {
             if (string.IsNullOrWhiteSpace(token))
                 throw new ArgumentException("An external token is required.", nameof(token));
-            if (string.IsNullOrWhiteSpace(tokenType))
-                throw new ArgumentException("A token type is required.", nameof(tokenType));
+            ValidateEndpoint(endpoint);
+            var tokenType = TokenTypeFor(tokenKind);
 
             return ConvertErrorsAsync(async () =>
             {
@@ -355,7 +435,7 @@ namespace LoreVcs.Unity.Editor.UI
                 var before = await GetAuthIdentitiesAsync(correlationId);
                 var userId = string.Empty;
                 var userName = string.Empty;
-                using var globals = AuthGlobals(correlationId);
+                using var globals = AuthGlobals(correlationId, selectedUserId);
                 using var args = new LoreAuthLoginWithTokenArgs
                 {
                     RemoteUrl = endpoint,
@@ -375,7 +455,8 @@ namespace LoreVcs.Unity.Editor.UI
                             loreEvent.GetData<LoreAuthUserInfoEventDataFFI>();
                         userId = data.Id;
                         userName = data.Name;
-                    });
+                    },
+                    new[] { token });
 
                 await CacheLoginIdentityAsync(
                     endpoint,
@@ -387,7 +468,7 @@ namespace LoreVcs.Unity.Editor.UI
                     correlationId,
                     userId,
                     userName);
-            });
+            }, new[] { token });
         }
 
         public Task LogoutAsync(string endpoint)
@@ -397,28 +478,106 @@ namespace LoreVcs.Unity.Editor.UI
                 async () =>
                 {
                     var correlationId = NewCorrelationId();
-                    var identities = await GetAuthIdentitiesAsync(correlationId);
-                    var identity = FindIdentity(endpoint, identities);
-                    var authUrl = identity?.AuthUrl;
-                    if (string.IsNullOrWhiteSpace(authUrl))
-                        authUrl = LoreAuthEndpointCache.Get(endpoint);
-                    if (string.IsNullOrWhiteSpace(authUrl))
+                    if (string.IsNullOrWhiteSpace(selectedUserId))
                     {
                         throw new LoreOperationException(
-                            "Lore could not determine which authentication " +
-                            "broker to log out. Test the connection or sign in " +
-                            "again, then retry logout.",
+                            "Select the Lore account to sign out.",
                             new InvalidOperationException(
-                                "No unambiguous broker identity or cached " +
-                                "broker endpoint was available."),
+                                "Account-specific logout requires an explicit user binding."),
+                            0,
+                            0,
+                            Array.Empty<string>(),
+                            correlationId);
+                    }
+                    var identities = await GetAuthIdentitiesAsync(correlationId);
+                    var identity = FindIdentity(
+                        endpoint,
+                        identities,
+                        selectedUserId,
+                        selectedBrokerAuthUrl);
+                    if (identity == null ||
+                        string.IsNullOrWhiteSpace(identity.UserId))
+                    {
+                        throw new LoreOperationException(
+                            "Select the Lore account to sign out.",
+                            new InvalidOperationException(
+                                "No explicit broker account binding was available."),
                             0,
                             0,
                             Array.Empty<string>(),
                             correlationId);
                     }
 
-                    using var globals = AuthGlobals(correlationId);
-                    using var args = new LoreAuthLogoutArgs { AuthUrl = authUrl };
+                    using var globals = AuthGlobals(
+                        correlationId,
+                        identity.UserId);
+                    using var args = new LoreAuthLogoutArgs
+                    {
+                        AuthUrl = identity.AuthUrl,
+                        UserId = identity.UserId,
+                        Resource = string.Empty
+                    };
+                    await WaitWithStructuredErrors(
+                        Lore.AuthLogout(globals, args),
+                        correlationId,
+                        LoreFailureTarget.Credentials);
+
+                    var remaining = await GetAuthIdentitiesAsync(correlationId);
+                    for (var i = 0; i < remaining.Count; i++)
+                    {
+                        if (string.Equals(
+                            remaining[i].AuthUrl,
+                            identity.AuthUrl,
+                            StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals(
+                                remaining[i].UserId,
+                                identity.UserId,
+                                StringComparison.Ordinal))
+                        {
+                            throw new LoreOperationException(
+                                "Lore logout did not remove the selected account credential.",
+                                new InvalidOperationException(
+                                    "Credential verification failed after logout."),
+                                0,
+                                0,
+                                Array.Empty<string>(),
+                                correlationId);
+                        }
+                    }
+
+                }));
+        }
+
+        public Task LogoutAllAsync(string endpoint)
+        {
+            ValidateEndpoint(endpoint);
+            return ConvertErrorsAsync(() => RunNamedMutationAsync(
+                "auth:" + endpoint,
+                async () =>
+                {
+                    var correlationId = NewCorrelationId();
+                    var authUrl = selectedBrokerAuthUrl;
+                    if (string.IsNullOrWhiteSpace(authUrl))
+                        authUrl = LoreAuthEndpointCache.Get(endpoint);
+                    if (string.IsNullOrWhiteSpace(authUrl))
+                    {
+                        throw new LoreOperationException(
+                            "Lore could not determine which broker to sign out.",
+                            new InvalidOperationException(
+                                "No selected or cached broker endpoint was available."),
+                            0,
+                            0,
+                            Array.Empty<string>(),
+                            correlationId);
+                    }
+
+                    using var globals = AuthGlobals(correlationId, string.Empty);
+                    using var args = new LoreAuthLogoutArgs
+                    {
+                        AuthUrl = authUrl,
+                        UserId = string.Empty,
+                        Resource = string.Empty
+                    };
                     await WaitWithStructuredErrors(
                         Lore.AuthLogout(globals, args),
                         correlationId,
@@ -433,9 +592,9 @@ namespace LoreVcs.Unity.Editor.UI
                             StringComparison.OrdinalIgnoreCase))
                         {
                             throw new LoreOperationException(
-                                "Lore logout did not remove the cached broker credentials.",
+                                "Lore did not remove all credentials for the broker.",
                                 new InvalidOperationException(
-                                    "Credential verification failed after logout."),
+                                    "Credential verification failed after broker logout."),
                                 0,
                                 0,
                                 Array.Empty<string>(),
@@ -447,15 +606,46 @@ namespace LoreVcs.Unity.Editor.UI
                 }));
         }
 
+        public Task<IReadOnlyList<LoreAccountItem>> GetAccountsAsync(
+            string endpoint)
+        {
+            ValidateEndpoint(endpoint);
+            return ConvertErrorsAsync<IReadOnlyList<LoreAccountItem>>(async () =>
+            {
+                var correlationId = NewCorrelationId();
+                var identities = await GetAuthIdentitiesAsync(correlationId);
+                var accounts = new List<LoreAccountItem>();
+                for (var i = 0; i < identities.Count; i++)
+                {
+                    var identity = identities[i];
+                    if (!IsAccountCandidate(endpoint, identity, selectedBrokerAuthUrl))
+                        continue;
+                    accounts.Add(new LoreAccountItem
+                    {
+                        BrokerAuthUrl = identity.AuthUrl,
+                        UserId = identity.UserId,
+                        DisplayName = await ResolveLocalUserNameAsync(
+                            identity,
+                            correlationId),
+                        AuthorizedDomains = identity.AuthorizedDomains,
+                        ExpiresUtc = ConvertExpiryUtc(identity.Expires)
+                    });
+                }
+                return accounts;
+            });
+        }
+
         public Task<IReadOnlyList<LoreRemoteRepository>> ListRepositoriesAsync(
             string endpoint)
         {
+            ValidateEndpoint(endpoint);
             return ConvertErrorsAsync<IReadOnlyList<LoreRemoteRepository>>(() =>
                 ListRepositoriesCoreAsync(endpoint, NewCorrelationId()));
         }
 
         public Task CloneAsync(string repositoryUrl, string destination)
         {
+            ValidateEndpoint(repositoryUrl);
             return ConvertErrorsAsync(() => RunMutationAsync(destination, async () =>
             {
                 using var globals = RepositoryGlobals(destination);
@@ -485,7 +675,36 @@ namespace LoreVcs.Unity.Editor.UI
             }
 
             var identities = await GetAuthIdentitiesAsync(correlationId);
-            var identity = FindIdentity(endpoint, identities, knownUserId);
+            var effectiveUserId = string.IsNullOrWhiteSpace(knownUserId)
+                ? selectedUserId
+                : knownUserId;
+            var identity = FindIdentity(
+                endpoint,
+                identities,
+                effectiveUserId,
+                selectedBrokerAuthUrl);
+            var accountCandidateCount = CountAccountCandidates(
+                endpoint,
+                identities,
+                selectedBrokerAuthUrl);
+            if (identity == null &&
+                (accountCandidateCount > 1 ||
+                 (!string.IsNullOrWhiteSpace(effectiveUserId) &&
+                  accountCandidateCount > 0)))
+            {
+                return new LoreConnectionResult
+                {
+                    Endpoint = endpoint,
+                    State = LoreConnectionState.AccountSelectionRequired,
+                    BrokerAuthUrl = selectedBrokerAuthUrl,
+                    BrokerHost = LoreConnectionClassifier.BrokerHost(
+                        selectedBrokerAuthUrl),
+                    CorrelationId = correlationId,
+                    Message = string.IsNullOrWhiteSpace(effectiveUserId)
+                        ? "Multiple Lore accounts are available. Select one before continuing."
+                        : "The selected Lore account is no longer available. Select another account."
+                };
+            }
             var userName = knownUserName;
             if (identity != null && string.IsNullOrWhiteSpace(userName))
             {
@@ -504,7 +723,7 @@ namespace LoreVcs.Unity.Editor.UI
                 identity,
                 userName,
                 correlationId,
-                HasAuthenticationIdentity(identities, knownUserId));
+                HasAuthenticationIdentity(identities, effectiveUserId));
         }
 
         private async Task<LoreRepositoryAuthorizationOutcome>
@@ -537,7 +756,7 @@ namespace LoreVcs.Unity.Editor.UI
         {
             var repositories = new List<LoreRemoteRepository>();
             var sync = new object();
-            using var globals = AuthGlobals(correlationId);
+            using var globals = AuthGlobals(correlationId, selectedUserId);
             using var args = new LoreRepositoryListArgs { Url = endpoint };
             await WaitWithStructuredErrors(
                 Lore.RepositoryList(globals, args),
@@ -565,7 +784,7 @@ namespace LoreVcs.Unity.Editor.UI
         {
             var identities = new List<LoreAuthIdentityRecord>();
             var sync = new object();
-            using var globals = AuthGlobals(correlationId);
+            using var globals = AuthGlobals(correlationId, string.Empty);
             using var args = new LoreAuthListArgs { WithToken = false };
             await WaitWithStructuredErrors(
                 Lore.AuthList(globals, args),
@@ -598,7 +817,7 @@ namespace LoreVcs.Unity.Editor.UI
             var name = identity.UserId;
             try
             {
-                using var globals = AuthGlobals(correlationId);
+                using var globals = AuthGlobals(correlationId, identity.UserId);
                 using var args = new LoreAuthLocalUserInfoArgs
                 {
                     AuthEndpoint = identity.AuthUrl,
@@ -635,7 +854,11 @@ namespace LoreVcs.Unity.Editor.UI
             var after = await GetAuthIdentitiesAsync(correlationId);
             var identity = FindNewLoginIdentity(endpoint, before, after, userId);
             if (identity != null)
+            {
                 LoreAuthEndpointCache.Set(endpoint, identity.AuthUrl);
+                selectedBrokerAuthUrl = identity.AuthUrl;
+                selectedUserId = identity.UserId;
+            }
         }
 
         private static LoreAuthIdentityRecord FindNewLoginIdentity(
@@ -675,9 +898,12 @@ namespace LoreVcs.Unity.Editor.UI
         internal static LoreAuthIdentityRecord FindIdentity(
             string endpoint,
             IReadOnlyList<LoreAuthIdentityRecord> identities,
-            string userId = "")
+            string userId = "",
+            string brokerAuthUrl = "")
         {
-            var cached = LoreAuthEndpointCache.Get(endpoint);
+            var cached = string.IsNullOrWhiteSpace(brokerAuthUrl)
+                ? LoreAuthEndpointCache.Get(endpoint)
+                : brokerAuthUrl;
             LoreAuthIdentityRecord onlyCandidate = null;
             LoreAuthIdentityRecord onlyDomainMatch = null;
             var candidateCount = 0;
@@ -693,16 +919,15 @@ namespace LoreVcs.Unity.Editor.UI
                     continue;
                 }
 
-                candidateCount++;
-                onlyCandidate = identity;
                 if (!string.IsNullOrWhiteSpace(cached) &&
-                    string.Equals(
+                    !string.Equals(
                         identity.AuthUrl,
                         cached,
                         StringComparison.OrdinalIgnoreCase))
-                {
-                    return identity;
-                }
+                    continue;
+
+                candidateCount++;
+                onlyCandidate = identity;
                 if (AuthorizesEndpoint(identity, endpoint))
                 {
                     domainMatchCount++;
@@ -710,9 +935,53 @@ namespace LoreVcs.Unity.Editor.UI
                 }
             }
 
-            if (domainMatchCount == 1)
+            if (!string.IsNullOrWhiteSpace(userId) && candidateCount == 1)
+                return onlyCandidate;
+            if (domainMatchCount == 1 && candidateCount == 1)
                 return onlyDomainMatch;
             return candidateCount == 1 ? onlyCandidate : null;
+        }
+
+        private static int CountAccountCandidates(
+            string endpoint,
+            IReadOnlyList<LoreAuthIdentityRecord> identities,
+            string brokerAuthUrl)
+        {
+            var count = 0;
+            for (var i = 0; i < identities.Count; i++)
+            {
+                if (IsAccountCandidate(endpoint, identities[i], brokerAuthUrl))
+                    count++;
+            }
+            return count;
+        }
+
+        private static bool IsAccountCandidate(
+            string endpoint,
+            LoreAuthIdentityRecord identity,
+            string brokerAuthUrl)
+        {
+            if (identity == null ||
+                !string.IsNullOrWhiteSpace(identity.Resource))
+            {
+                return false;
+            }
+
+            if (!string.IsNullOrWhiteSpace(brokerAuthUrl))
+            {
+                return string.Equals(
+                    identity.AuthUrl,
+                    brokerAuthUrl,
+                    StringComparison.OrdinalIgnoreCase);
+            }
+
+            var cached = LoreAuthEndpointCache.Get(endpoint);
+            return string.IsNullOrWhiteSpace(cached)
+                ? AuthorizesEndpoint(identity, endpoint)
+                : string.Equals(
+                    identity.AuthUrl,
+                    cached,
+                    StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool HasAuthenticationIdentity(
@@ -789,13 +1058,84 @@ namespace LoreVcs.Unity.Editor.UI
                 string.Equals(left.UserId, right.UserId, StringComparison.Ordinal);
         }
 
+        internal static DateTime ConvertExpiryUtc(ulong value)
+        {
+            if (value == 0 || value == ulong.MaxValue)
+                return DateTime.MinValue;
+
+            const ulong maximumUnixSeconds = 253402300799;
+            const ulong maximumUnixMilliseconds = 253402300799999;
+            try
+            {
+                if (value <= maximumUnixSeconds)
+                {
+                    return DateTimeOffset.FromUnixTimeSeconds(
+                        (long)value).UtcDateTime;
+                }
+
+                if (value <= maximumUnixMilliseconds)
+                {
+                    return DateTimeOffset.FromUnixTimeMilliseconds(
+                        (long)value).UtcDateTime;
+                }
+
+                if (value <= maximumUnixMilliseconds * 1000)
+                {
+                    return DateTimeOffset.FromUnixTimeMilliseconds(
+                        (long)(value / 1000)).UtcDateTime;
+                }
+
+                return DateTimeOffset.FromUnixTimeMilliseconds(
+                    (long)(value / 1000000)).UtcDateTime;
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                return DateTime.MinValue;
+            }
+        }
+
+        internal static async Task<string> AwaitInteractiveLoginDecisionAsync(
+            Task authentication,
+            Task<string> browserPolicyFailure)
+        {
+            var completed = await Task.WhenAny(
+                browserPolicyFailure,
+                authentication);
+            if (completed == browserPolicyFailure)
+                return await browserPolicyFailure;
+
+            await authentication;
+            return string.Empty;
+        }
+
+        private static async Task ObserveAndDisposeInteractiveLoginAsync(
+            Task authentication,
+            LoreGlobalArgs globals,
+            LoreAuthLoginInteractiveArgs args)
+        {
+            try
+            {
+                await authentication;
+            }
+            catch
+            {
+                // The user-facing policy error already completed the operation.
+            }
+            finally
+            {
+                args.Dispose();
+                globals.Dispose();
+            }
+        }
+
         private async Task<int> WaitWithStructuredErrors<T>(
             LoreExecutor<T> executor,
             string correlationId,
             LoreFailureTarget target,
-            LoreCallback callback = null)
+            LoreCallback callback = null,
+            IReadOnlyList<string> secrets = null)
         {
-            var capture = new LoreSdkErrorCapture();
+            var capture = new LoreSdkErrorCapture(secrets);
             try
             {
                 return await executor
@@ -813,12 +1153,42 @@ namespace LoreVcs.Unity.Editor.UI
             }
         }
 
-        private static LoreGlobalArgs AuthGlobals(string correlationId)
+        private static LoreGlobalArgs AuthGlobals(
+            string correlationId,
+            string identity)
         {
             return new LoreGlobalArgs
             {
-                CorrelationId = correlationId ?? string.Empty
+                CorrelationId = correlationId ?? string.Empty,
+                Identity = identity ?? string.Empty
             };
+        }
+
+        internal static string TokenTypeFor(LoreExternalTokenKind kind)
+        {
+            switch (kind)
+            {
+                case LoreExternalTokenKind.EntraWorkload:
+                    return "entra";
+                case LoreExternalTokenKind.TestBroker:
+                    return "lore-e2e";
+                default:
+                    throw new ArgumentOutOfRangeException(
+                        nameof(kind),
+                        kind,
+                        "Unsupported external token type.");
+            }
+        }
+
+        private static void ValidateEndpoint(string endpoint)
+        {
+            if (!LoreEndpointPolicy.TryValidateServerEndpoint(
+                endpoint,
+                out _,
+                out var error))
+            {
+                throw new ArgumentException(error, nameof(endpoint));
+            }
         }
 
         private static string NewCorrelationId()

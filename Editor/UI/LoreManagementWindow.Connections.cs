@@ -11,10 +11,15 @@ namespace LoreVcs.Unity.Editor.UI
             new List<LoreServerProfile>();
         private readonly List<LoreRemoteRepository> remoteRepositoryItems =
             new List<LoreRemoteRepository>();
+        private readonly List<LoreAccountItem> accountItems =
+            new List<LoreAccountItem>();
         private ListView profilesList;
         private MultiColumnListView remoteRepositoriesList;
         private TextField profileName;
         private TextField profileEndpoint;
+        private DropdownField accountDropdown;
+        private Button logoutButton;
+        private Button logoutAllButton;
         private Label connectionSummary;
         private TextField cloneUrl;
         private TextField cloneDestination;
@@ -71,11 +76,27 @@ namespace LoreVcs.Unity.Editor.UI
             connectionSummary = new Label("Not tested.");
             connectionSummary.AddToClassList("lore-notice");
             form.Add(connectionSummary);
+            accountDropdown = new DropdownField("Account");
+            accountDropdown.choices = new List<string>
+            {
+                "No account selected"
+            };
+            accountDropdown.index = 0;
+            accountDropdown.RegisterValueChangedCallback(
+                _ => SelectAccountFromDropdown());
+            form.Add(accountDropdown);
+            form.Add(new Button(RefreshAccounts) { text = "Refresh Accounts" });
             var authActions = new VisualElement();
             authActions.AddToClassList("lore-toolbar");
             authActions.Add(new Button(TestConnection) { text = "Test" });
             authActions.Add(new Button(Login) { text = "Browser Login" });
-            authActions.Add(new Button(Logout) { text = "Logout" });
+            logoutButton = new Button(Logout) { text = "Sign Out" };
+            authActions.Add(logoutButton);
+            logoutAllButton = new Button(LogoutAll)
+            {
+                text = "Sign Out All..."
+            };
+            authActions.Add(logoutAllButton);
             authActions.Add(new Button(ListRemoteRepositories)
             {
                 text = "List Repositories"
@@ -150,6 +171,22 @@ namespace LoreVcs.Unity.Editor.UI
             selectedProfile = profile;
             profileName.value = profile?.Name ?? string.Empty;
             profileEndpoint.value = profile?.Endpoint ?? string.Empty;
+            client.ConfigureAuthentication(
+                profile?.BrokerAuthUrl,
+                profile?.SelectedUserId,
+                profile?.TrustedLoginHost);
+            accountItems.Clear();
+            if (profile != null &&
+                !string.IsNullOrWhiteSpace(profile.SelectedUserId))
+            {
+                accountItems.Add(new LoreAccountItem
+                {
+                    BrokerAuthUrl = profile.BrokerAuthUrl,
+                    UserId = profile.SelectedUserId,
+                    DisplayName = profile.SelectedUserId
+                });
+            }
+            RefreshAccountChoices();
             if (profile != null)
                 settings.SetActiveProfile(profile.Id);
         }
@@ -166,11 +203,20 @@ namespace LoreVcs.Unity.Editor.UI
         {
             if (string.IsNullOrWhiteSpace(profileEndpoint.value))
                 return;
+            if (!LoreEndpointPolicy.TryValidateServerEndpoint(
+                profileEndpoint.value,
+                out _,
+                out var error))
+            {
+                ShowError(error, error);
+                return;
+            }
             settings.UpsertProfile(
                 selectedProfile?.Id,
                 profileName.value,
                 profileEndpoint.value);
             selectedProfile = settings.ActiveProfile;
+            SelectProfile(selectedProfile);
             RebuildProfileList();
         }
 
@@ -210,7 +256,7 @@ namespace LoreVcs.Unity.Editor.UI
             RunRead(
                 "Testing Lore connection",
                 () => client.TestConnectionAsync(endpoint),
-                state => connectionSummary.text = state.Message);
+                ApplyConnectionResult);
         }
 
         private void Login()
@@ -223,8 +269,66 @@ namespace LoreVcs.Unity.Editor.UI
                 async () =>
                 {
                     var state = await client.LoginAsync(endpoint);
-                    connectionSummary.text = state.Message;
+                    ApplyConnectionResult(state);
                 });
+        }
+
+        private void RefreshAccounts()
+        {
+            var endpoint = profileEndpoint.value;
+            if (string.IsNullOrWhiteSpace(endpoint))
+                return;
+            RunRead(
+                "Loading Lore accounts",
+                () => client.GetAccountsAsync(endpoint),
+                accounts =>
+                {
+                    accountItems.Clear();
+                    accountItems.AddRange(accounts);
+                    RefreshAccountChoices();
+                    connectionSummary.text = accountItems.Count == 0
+                        ? "No cached Lore accounts were found for this server."
+                        : accountItems.Count + " Lore account(s) available.";
+                });
+        }
+
+        private void SelectAccountFromDropdown()
+        {
+            if (selectedProfile == null ||
+                accountDropdown == null)
+            {
+                return;
+            }
+
+            if (accountDropdown.index <= 0)
+            {
+                settings.ClearAccount(selectedProfile.Id);
+                selectedProfile = settings.ActiveProfile;
+                client.ConfigureAuthentication(
+                    selectedProfile.BrokerAuthUrl,
+                    string.Empty,
+                    selectedProfile.TrustedLoginHost);
+                UpdateLogoutLabel(null);
+                connectionSummary.text = "No Lore account selected.";
+                return;
+            }
+
+            if (accountDropdown.index > accountItems.Count)
+                return;
+
+            var account = accountItems[accountDropdown.index - 1];
+            settings.BindAccount(
+                selectedProfile.Id,
+                account.BrokerAuthUrl,
+                account.UserId,
+                selectedProfile.TrustedLoginHost);
+            selectedProfile = settings.ActiveProfile;
+            client.ConfigureAuthentication(
+                selectedProfile.BrokerAuthUrl,
+                selectedProfile.SelectedUserId,
+                selectedProfile.TrustedLoginHost);
+            UpdateLogoutLabel(account);
+            connectionSummary.text = "Selected " + account.Label + ".";
         }
 
         private void Logout()
@@ -233,9 +337,43 @@ namespace LoreVcs.Unity.Editor.UI
             if (string.IsNullOrWhiteSpace(endpoint))
                 return;
             RunMutation(
-                "Logging out of Lore",
+                "Signing out of Lore account",
                 () => client.LogoutAsync(endpoint),
-                () => connectionSummary.text = "Logged out.");
+                () =>
+                {
+                    settings.ClearAccount(selectedProfile?.Id);
+                    SelectProfile(settings.ActiveProfile);
+                    connectionSummary.text = "Selected Lore account signed out.";
+                });
+        }
+
+        private void LogoutAll()
+        {
+            var endpoint = profileEndpoint.value;
+            if (string.IsNullOrWhiteSpace(endpoint) ||
+                !CanSignOutAll(selectedProfile) ||
+                !EditorUtility.DisplayDialog(
+                    "Sign out all Lore accounts?",
+                    "Remove every cached account for broker '" +
+                    LoreConnectionClassifier.BrokerHost(
+                        selectedProfile.BrokerAuthUrl) +
+                    "'? Other Lore profiles using this broker will also be signed out.",
+                    "Sign Out All",
+                    "Cancel"))
+            {
+                return;
+            }
+
+            var brokerAuthUrl = selectedProfile.BrokerAuthUrl;
+            RunMutation(
+                "Signing out all Lore accounts",
+                () => client.LogoutAllAsync(endpoint),
+                () =>
+                {
+                    settings.ClearBrokerAccounts(brokerAuthUrl);
+                    SelectProfile(settings.ActiveProfile);
+                    connectionSummary.text = "All accounts for the Lore broker signed out.";
+                });
         }
 
         private void ListRemoteRepositories()
@@ -286,6 +424,102 @@ namespace LoreVcs.Unity.Editor.UI
                         "Clone complete. Open the cloned Unity project to manage it.";
                     EditorUtility.RevealInFinder(destination);
                 });
+        }
+
+        private void ApplyConnectionResult(LoreConnectionResult state)
+        {
+            if (connectionSummary != null)
+                connectionSummary.text = state.Message;
+            if (selectedProfile == null)
+                return;
+
+            if (!string.IsNullOrWhiteSpace(state.BrokerAuthUrl) &&
+                !string.IsNullOrWhiteSpace(state.UserId))
+            {
+                settings.BindAccount(
+                    selectedProfile.Id,
+                    state.BrokerAuthUrl,
+                    state.UserId,
+                    state.LoginHost);
+                selectedProfile = settings.ActiveProfile;
+                client.ConfigureAuthentication(
+                    selectedProfile.BrokerAuthUrl,
+                    selectedProfile.SelectedUserId,
+                    selectedProfile.TrustedLoginHost);
+                accountItems.Clear();
+                accountItems.Add(new LoreAccountItem
+                {
+                    BrokerAuthUrl = state.BrokerAuthUrl,
+                    UserId = state.UserId,
+                    DisplayName = state.UserName
+                });
+                RefreshAccountChoices();
+            }
+
+            if (state.State == LoreConnectionState.AccountSelectionRequired &&
+                accountDropdown != null)
+                RefreshAccounts();
+        }
+
+        private void RefreshAccountChoices()
+        {
+            if (accountDropdown == null)
+                return;
+
+            var choices = new List<string> { "No account selected" };
+            var selectedIndex = 0;
+            for (var i = 0; i < accountItems.Count; i++)
+            {
+                choices.Add(accountItems[i].Label);
+                if (selectedProfile != null &&
+                    string.Equals(
+                        accountItems[i].UserId,
+                        selectedProfile.SelectedUserId,
+                        System.StringComparison.Ordinal) &&
+                    string.Equals(
+                        accountItems[i].BrokerAuthUrl,
+                        selectedProfile.BrokerAuthUrl,
+                        System.StringComparison.OrdinalIgnoreCase))
+                {
+                    selectedIndex = i + 1;
+                }
+            }
+
+            accountDropdown.choices = choices;
+            accountDropdown.SetValueWithoutNotify(choices[selectedIndex]);
+            UpdateLogoutLabel(
+                selectedIndex > 0 ? accountItems[selectedIndex - 1] : null);
+        }
+
+        private void UpdateLogoutLabel(LoreAccountItem account)
+        {
+            if (logoutButton == null)
+                return;
+            logoutButton.text = account == null
+                ? "Sign Out"
+                : "Sign Out " +
+                  (string.IsNullOrWhiteSpace(account.DisplayName)
+                      ? account.UserId
+                      : account.DisplayName);
+            logoutButton.SetEnabled(
+                selectedProfile != null &&
+                !string.IsNullOrWhiteSpace(selectedProfile.SelectedUserId));
+            if (logoutAllButton != null)
+            {
+                var hasBroker = CanSignOutAll(selectedProfile);
+                logoutAllButton.text = hasBroker
+                    ? "Sign Out All from " +
+                      LoreConnectionClassifier.BrokerHost(
+                          selectedProfile.BrokerAuthUrl) + "..."
+                    : "Sign Out All...";
+                logoutAllButton.SetEnabled(hasBroker);
+            }
+        }
+
+        internal static bool CanSignOutAll(LoreServerProfile profile)
+        {
+            return profile != null &&
+                !string.IsNullOrWhiteSpace(profile.BrokerAuthUrl);
         }
     }
 }

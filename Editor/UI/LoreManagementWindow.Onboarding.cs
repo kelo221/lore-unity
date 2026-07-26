@@ -55,9 +55,15 @@ namespace LoreVcs.Unity.Editor.UI
                 var index = onboardingProfile.index;
                 if (index < 0 || index >= onboardingProfiles.Count)
                     return;
-                settings.SetActiveProfile(onboardingProfiles[index].Id);
+                var selected = onboardingProfiles[index];
+                settings.SetActiveProfile(selected.Id);
+                client.ConfigureAuthentication(
+                    selected.BrokerAuthUrl,
+                    selected.SelectedUserId,
+                    selected.TrustedLoginHost);
                 onboardingRepositoryUrl.SetValueWithoutNotify(
-                    projectContext.DefaultRepositoryUrl(onboardingProfiles[index]));
+                    projectContext.DefaultRepositoryUrl(selected));
+                onboardingIdentity.SetValueWithoutNotify(selected.SelectedUserId);
                 onboardingConnectionState.text = "Connection not tested";
             });
             card.Add(onboardingProfile);
@@ -74,7 +80,10 @@ namespace LoreVcs.Unity.Editor.UI
             };
             card.Add(onboardingDescription);
 
-            onboardingIdentity = new TextField("Identity (optional)");
+            onboardingIdentity = new TextField("Identity (optional)")
+            {
+                value = settings.ActiveProfile?.SelectedUserId ?? string.Empty
+            };
             onboardingIdentity.tooltip =
                 "Leave blank to use the cached Lore sign-in. On protected servers, " +
                 "an explicit value must be the Lore user ID. Tokens remain in " +
@@ -115,6 +124,7 @@ namespace LoreVcs.Unity.Editor.UI
                 result =>
                 {
                     onboardingConnectionState.text = result.Message;
+                    ApplyConnectionResult(result);
                 });
         }
 

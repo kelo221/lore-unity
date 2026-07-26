@@ -91,6 +91,11 @@ namespace LoreVcs.Unity.Editor.UI
                 client.ProgressChanged -= OnClientProgress;
             client = ClientFactory();
             client.ProgressChanged += OnClientProgress;
+            var activeProfile = settings.ActiveProfile;
+            client.ConfigureAuthentication(
+                activeProfile?.BrokerAuthUrl,
+                activeProfile?.SelectedUserId,
+                activeProfile?.TrustedLoginHost);
             mergePlanService = new LoreMergePlanService(client);
             projectContext = LoreProjectRepositoryContext.Resolve(
                 Directory.GetParent(Application.dataPath)?.FullName ??
@@ -538,7 +543,9 @@ namespace LoreVcs.Unity.Editor.UI
                 for (var i = 0; i < operationException.Details.Count; i++)
                     details += "\n" + operationException.Details[i];
             }
-            ShowError(userMessage, details);
+            ShowError(
+                LoreSecretRedactor.Redact(userMessage),
+                LoreSecretRedactor.Redact(details));
             statusLabel.text = "Lore operation failed";
         }
 

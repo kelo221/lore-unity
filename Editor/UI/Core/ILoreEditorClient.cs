@@ -8,6 +8,10 @@ namespace LoreVcs.Unity.Editor.UI
     {
         event Action<string> ProgressChanged;
 
+        void ConfigureAuthentication(
+            string brokerAuthUrl,
+            string selectedUserId,
+            string trustedLoginHost);
         Task<LoreRepositoryCreateResult> CreateRepositoryAsync(
             LoreRepositoryCreateRequest request);
         Task<LoreRepositorySnapshot> GetStatusAsync(string repositoryPath, bool scan);
@@ -55,8 +59,10 @@ namespace LoreVcs.Unity.Editor.UI
         Task<LoreConnectionResult> LoginWithExternalTokenAsync(
             string endpoint,
             string token,
-            string tokenType);
+            LoreExternalTokenKind tokenKind);
+        Task<IReadOnlyList<LoreAccountItem>> GetAccountsAsync(string endpoint);
         Task LogoutAsync(string endpoint);
+        Task LogoutAllAsync(string endpoint);
         Task<IReadOnlyList<LoreRemoteRepository>> ListRepositoriesAsync(string endpoint);
         Task CloneAsync(string repositoryUrl, string destination);
     }

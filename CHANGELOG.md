@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.2 - 2026-07-26
+
+- Added explicit per-profile Lore broker and account binding without storing
+  credentials in Unity settings.
+- Required account selection when multiple cached users share a broker and set
+  the selected user identity on all repository and authentication SDK calls.
+- Changed normal sign-out to remove only the selected account and added a
+  separate confirmed broker-wide sign-out action.
+- Restricted server and browser-login URL schemes, pinned confirmed login
+  hosts, and allowed plain HTTP only for loopback development.
+- Replaced free-form external-token types with fixed internal kinds and redacted
+  tokens, bearer values, JWTs, and sensitive URL parameters from errors.
+
 ## 0.3.1 - 2026-07-26
 
 - Separated Lore server reachability, cached authentication, and repository
