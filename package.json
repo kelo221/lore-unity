@@ -1,6 +1,6 @@
 {
   "name": "com.kelo221.lore-editor",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "displayName": "Lore Editor SDK",
   "description": "Editor-only Unity bindings and management window for Epic Games Lore.",
   "unity": "6000.0",

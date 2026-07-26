@@ -109,6 +109,38 @@ namespace LoreVcs.Unity.Editor.Tests
         }
 
         [Test]
+        public async Task CreateGuiRebuildCompletesSessionThroughOwningManager()
+        {
+            LoreManagementWindow.ClientFactory = () => new SafetyFakeClient();
+            var window = ScriptableObject.CreateInstance<LoreManagementWindow>();
+            var release = new TaskCompletionSource<bool>();
+            try
+            {
+                window.CreateGUI();
+                var mutation = window.RunMutationForTests(() => release.Task);
+
+                window.CreateGUI();
+                release.SetResult(true);
+                await mutation;
+
+                Assert.That(window.MutationActiveForTests, Is.False);
+                Assert.That(window.NavigationEnabledForTests, Is.True);
+
+                var readRan = false;
+                await window.RunReadForTests(() =>
+                {
+                    readRan = true;
+                    return Task.FromResult(1);
+                });
+                Assert.That(readRan, Is.True);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(window);
+            }
+        }
+
+        [Test]
         public async Task StaleProgressCannotOverwriteNewOperation()
         {
             LoreManagementWindow.ClientFactory = () => new SafetyFakeClient();
@@ -189,6 +221,41 @@ namespace LoreVcs.Unity.Editor.Tests
         }
 
         [Test]
+        public void MergePlanRejectsHeadsChangedDuringComparison()
+        {
+            var fake = new SafetyFakeClient();
+            fake.Branches.Add(new LoreBranchItem
+            {
+                Name = "feature-a",
+                Latest = "source-1"
+            });
+            fake.Branches.Add(new LoreBranchItem
+            {
+                Name = "main",
+                Latest = "target-1",
+                IsCurrent = true
+            });
+            fake.BeforeCompareReturns = () =>
+            {
+                fake.Branches[0].Latest = "source-2";
+            };
+            var service = new LoreMergePlanService(fake);
+            var repositoryPath = Path.Combine(
+                Path.GetTempPath(),
+                "lore-merge-plan-race-test");
+
+            var exception = Assert.ThrowsAsync<LoreMergePlanStaleException>(
+                async () => await service.CreateAsync(
+                    repositoryPath,
+                    "feature-a",
+                    "main"));
+
+            Assert.That(
+                exception.Message,
+                Does.Contain("changed while the comparison was generated"));
+        }
+
+        [Test]
         public void ChangingSelectionInvalidatesReviewedMergePlan()
         {
             LoreManagementWindow.ClientFactory = () => new SafetyFakeClient();
@@ -229,6 +296,7 @@ namespace LoreVcs.Unity.Editor.Tests
                 new LoreBranchComparison();
             public int MergeCount { get; private set; }
             public string MergedSource { get; private set; } = string.Empty;
+            public Action BeforeCompareReturns { get; set; }
 
             public event Action<string> ProgressChanged
             {
@@ -248,6 +316,7 @@ namespace LoreVcs.Unity.Editor.Tests
             {
                 Comparison.Source = s;
                 Comparison.Target = t;
+                BeforeCompareReturns?.Invoke();
                 return Task.FromResult(Comparison);
             }
             public Task StartMergeAsync(string p, string s, string m)
