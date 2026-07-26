@@ -16,7 +16,7 @@ isolating all managed and native code from Unity Players.
 In Unity Package Manager, install:
 
 ```text
-https://github.com/kelo221/lore-unity.git#v0.2.1
+https://github.com/kelo221/lore-unity.git#v0.2.2
 ```
 
 Code using Lore must live in an Editor-only assembly and reference

@@ -126,25 +126,50 @@ namespace LoreVcs.Unity.Editor.UI
                     "Source and target branches must be different.");
             }
 
-            var branches = await client.GetBranchesAsync(
+            var branchesBefore = await client.GetBranchesAsync(
                 repositoryPath,
                 false,
                 false);
-            var source = FindBranch(branches, sourceBranch);
-            var target = FindBranch(branches, targetBranch);
+            var sourceBefore = FindBranch(branchesBefore, sourceBranch);
+            var targetBefore = FindBranch(branchesBefore, targetBranch);
+            var sourceName = sourceBefore.Name;
+            var targetName = targetBefore.Name;
+            var sourceHead = sourceBefore.Latest;
+            var targetHead = targetBefore.Latest;
+
             var comparison = await client.CompareBranchesAsync(
                 repositoryPath,
                 sourceBranch,
                 targetBranch);
 
+            var branchesAfter = await client.GetBranchesAsync(
+                repositoryPath,
+                false,
+                false);
+            var sourceAfter = FindBranch(branchesAfter, sourceBranch);
+            var targetAfter = FindBranch(branchesAfter, targetBranch);
+            if (!string.Equals(
+                    sourceHead,
+                    sourceAfter.Latest,
+                    StringComparison.Ordinal) ||
+                !string.Equals(
+                    targetHead,
+                    targetAfter.Latest,
+                    StringComparison.Ordinal))
+            {
+                throw new LoreMergePlanStaleException(
+                    "A branch head changed while the comparison was generated. " +
+                    "Compare the branches again.");
+            }
+
             // Lore 0.8.5 computes the common ancestor internally but does not
             // expose its revision through the branch-diff event stream.
             return new LoreMergePlan(
                 repositoryPath,
-                source.Name,
-                target.Name,
-                source.Latest,
-                target.Latest,
+                sourceName,
+                targetName,
+                sourceHead,
+                targetHead,
                 string.Empty,
                 Interlocked.Increment(ref generation),
                 comparison.Changes,

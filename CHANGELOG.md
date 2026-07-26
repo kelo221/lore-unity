@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.2 - 2026-07-26
+
+- Fixed operation completion releasing a replacement window session manager
+  after UI reconstruction.
+- Suppressed results and progress from sessions owned by an earlier UI rebuild.
+- Required source and target branch heads to remain stable while generating a
+  reviewed comparison.
+- Added UI reconstruction and comparison race regression tests.
+
 ## 0.2.1 - 2026-07-26
 
 - Fixed mutation UI locks becoming orphaned after overlapping reads.

@@ -68,6 +68,7 @@ namespace LoreVcs.Unity.Editor.UI
             windowAlive = true;
             operationSessions?.CancelAll();
             operationSessions = new LoreOperationSessionManager();
+            mutationActive = false;
             settings = new LoreEditorSettings();
             if (client != null)
                 client.ProgressChanged -= OnClientProgress;
@@ -314,8 +315,12 @@ namespace LoreVcs.Unity.Editor.UI
             Func<Task<T>> operation,
             Action<T> apply)
         {
+            var sessions = operationSessions;
+            if (sessions == null)
+                return;
+
             var repositoryPath = repositoryField?.value ?? string.Empty;
-            var session = await operationSessions.BeginReadAsync(
+            var session = await sessions.BeginReadAsync(
                 repositoryPath,
                 operationName);
             if (session == null)
@@ -325,7 +330,7 @@ namespace LoreVcs.Unity.Editor.UI
             try
             {
                 var result = await operation();
-                if (!windowAlive || !operationSessions.IsActive(session))
+                if (!IsCurrentSession(sessions, session))
                     return;
                 apply(result);
                 ClearError();
@@ -333,14 +338,14 @@ namespace LoreVcs.Unity.Editor.UI
             }
             catch (Exception exception)
             {
-                if (windowAlive && operationSessions.IsActive(session))
+                if (IsCurrentSession(sessions, session))
                     ShowException(exception);
             }
             finally
             {
-                var wasActive = operationSessions.IsActive(session);
-                operationSessions.Complete(session);
-                if (windowAlive && wasActive)
+                var wasCurrent = IsCurrentSession(sessions, session);
+                sessions.Complete(session);
+                if (wasCurrent)
                     ClearOperation(false);
             }
         }
@@ -358,16 +363,24 @@ namespace LoreVcs.Unity.Editor.UI
             Func<Task> operation,
             Action onComplete = null)
         {
+            var sessions = operationSessions;
+            if (sessions == null)
+                return;
+
             mutationActive = true;
             SetMutationUiLocked(true);
             var repositoryPath = repositoryField?.value ?? string.Empty;
-            var session = await operationSessions.BeginMutationAsync(
+            var session = await sessions.BeginMutationAsync(
                 repositoryPath,
                 operationName);
             if (session == null)
             {
-                mutationActive = operationSessions.HasMutation;
-                SetMutationUiLocked(mutationActive);
+                if (windowAlive &&
+                    ReferenceEquals(operationSessions, sessions))
+                {
+                    mutationActive = sessions.HasMutation;
+                    SetMutationUiLocked(mutationActive);
+                }
                 return;
             }
 
@@ -376,7 +389,7 @@ namespace LoreVcs.Unity.Editor.UI
             try
             {
                 await operation();
-                if (!windowAlive || !operationSessions.IsActive(session))
+                if (!IsCurrentSession(sessions, session))
                     return;
                 ClearError();
                 statusLabel.text = operationName + " complete";
@@ -384,18 +397,19 @@ namespace LoreVcs.Unity.Editor.UI
             }
             catch (Exception exception)
             {
-                if (windowAlive && operationSessions.IsActive(session))
+                if (IsCurrentSession(sessions, session))
                     ShowException(exception);
             }
             finally
             {
-                var wasActive = operationSessions.IsActive(session);
-                operationSessions.Complete(session);
-                mutationActive = operationSessions.HasMutation;
-                if (windowAlive)
+                var wasCurrent = IsCurrentSession(sessions, session);
+                sessions.Complete(session);
+                if (windowAlive &&
+                    ReferenceEquals(operationSessions, sessions))
                 {
+                    mutationActive = sessions.HasMutation;
                     SetMutationUiLocked(mutationActive);
-                    if (wasActive)
+                    if (wasCurrent)
                         ClearOperation(false);
                 }
             }
@@ -428,26 +442,46 @@ namespace LoreVcs.Unity.Editor.UI
 
         private void OnClientProgress(string message)
         {
-            var sessionId = operationSessions?.ActiveSessionId ?? 0;
+            var sessions = operationSessions;
+            var sessionId = sessions?.ActiveSessionId ?? 0;
             if (sessionId == 0)
                 return;
             EditorApplication.delayCall += () =>
             {
-                ApplyProgress(sessionId, message);
+                ApplyProgress(sessions, sessionId, message);
             };
         }
 
         private bool ApplyProgress(long sessionId, string message)
         {
+            return ApplyProgress(operationSessions, sessionId, message);
+        }
+
+        private bool ApplyProgress(
+            LoreOperationSessionManager sessions,
+            long sessionId,
+            string message)
+        {
             if (!windowAlive ||
+                sessions == null ||
+                !ReferenceEquals(operationSessions, sessions) ||
                 string.IsNullOrWhiteSpace(message) ||
-                !operationSessions.IsActive(sessionId))
+                !sessions.IsActive(sessionId))
             {
                 return false;
             }
             statusLabel.text = message;
             progress.title = message;
             return true;
+        }
+
+        private bool IsCurrentSession(
+            LoreOperationSessionManager sessions,
+            LoreOperationSession session)
+        {
+            return windowAlive &&
+                ReferenceEquals(operationSessions, sessions) &&
+                sessions.IsActive(session);
         }
 
         private void ShowException(Exception exception)
