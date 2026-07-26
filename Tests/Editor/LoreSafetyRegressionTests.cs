@@ -311,6 +311,10 @@ namespace LoreVcs.Unity.Editor.Tests
                 remove { }
             }
 
+            public void ConfigureAuthentication(string b, string u, string h)
+            {
+            }
+
             public Task<LoreRepositoryCreateResult> CreateRepositoryAsync(
                 LoreRepositoryCreateRequest request) =>
                 Task.FromResult(new LoreRepositoryCreateResult
@@ -374,9 +378,13 @@ namespace LoreVcs.Unity.Editor.Tests
             public Task<LoreConnectionResult> LoginWithExternalTokenAsync(
                 string e,
                 string t,
-                string k) =>
+                LoreExternalTokenKind k) =>
                 Task.FromResult(new LoreConnectionResult());
+            public Task<IReadOnlyList<LoreAccountItem>> GetAccountsAsync(string e) =>
+                Task.FromResult<IReadOnlyList<LoreAccountItem>>(
+                    Array.Empty<LoreAccountItem>());
             public Task LogoutAsync(string e) => Done();
+            public Task LogoutAllAsync(string e) => Done();
             public Task<IReadOnlyList<LoreRemoteRepository>> ListRepositoriesAsync(
                 string e) =>
                 Task.FromResult<IReadOnlyList<LoreRemoteRepository>>(

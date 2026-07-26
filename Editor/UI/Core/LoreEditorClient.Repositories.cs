@@ -17,6 +17,14 @@ namespace LoreVcs.Unity.Editor.UI
                 throw new ArgumentException("Project path is required.", nameof(request));
             if (string.IsNullOrWhiteSpace(request.RepositoryUrl))
                 throw new ArgumentException("Repository URL is required.", nameof(request));
+            if (!request.Offline &&
+                !LoreEndpointPolicy.TryValidateServerEndpoint(
+                    request.RepositoryUrl,
+                    out _,
+                    out var endpointError))
+            {
+                throw new ArgumentException(endpointError, nameof(request));
+            }
 
             return ConvertErrorsAsync(async () =>
             {
@@ -28,7 +36,9 @@ namespace LoreVcs.Unity.Editor.UI
                     using var globals = new LoreGlobalArgs
                     {
                         RepositoryPath = request.ProjectPath,
-                        Identity = request.Identity ?? string.Empty,
+                        Identity = string.IsNullOrWhiteSpace(request.Identity)
+                            ? selectedUserId
+                            : request.Identity,
                         Offline = request.Offline
                     };
                     using var args = new LoreRepositoryCreateArgs

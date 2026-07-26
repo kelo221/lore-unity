@@ -142,6 +142,9 @@ namespace LoreVcs.Unity.Editor.UI
         public string Id = Guid.NewGuid().ToString("N");
         public string Name = "Local Lore";
         public string Endpoint = "lore://127.0.0.1:41337";
+        public string BrokerAuthUrl = string.Empty;
+        public string SelectedUserId = string.Empty;
+        public string TrustedLoginHost = string.Empty;
     }
 
     [Serializable]
@@ -156,6 +159,7 @@ namespace LoreVcs.Unity.Editor.UI
         Unreachable,
         ReachableAuthenticationNotConfigured,
         ReachableSignedOut,
+        AccountSelectionRequired,
         AuthenticatedUnauthorized,
         Ready
     }
@@ -168,6 +172,7 @@ namespace LoreVcs.Unity.Editor.UI
         public string BrokerHost { get; set; } = string.Empty;
         public string UserId { get; set; } = string.Empty;
         public string UserName { get; set; } = string.Empty;
+        public string LoginHost { get; set; } = string.Empty;
         public string CorrelationId { get; set; } = string.Empty;
         public string Message { get; set; } = string.Empty;
 
@@ -175,6 +180,40 @@ namespace LoreVcs.Unity.Editor.UI
         public bool Authenticated =>
             State == LoreConnectionState.AuthenticatedUnauthorized ||
             State == LoreConnectionState.Ready;
+    }
+
+    internal sealed class LoreAccountItem
+    {
+        public string BrokerAuthUrl { get; set; } = string.Empty;
+        public string UserId { get; set; } = string.Empty;
+        public string DisplayName { get; set; } = string.Empty;
+        public string AuthorizedDomains { get; set; } = string.Empty;
+        public DateTime ExpiresUtc { get; set; }
+
+        public string Label
+        {
+            get
+            {
+                var name = string.IsNullOrWhiteSpace(DisplayName)
+                    ? UserId
+                    : DisplayName;
+                var account = string.IsNullOrWhiteSpace(UserId)
+                    ? string.Empty
+                    : "  ·  " + (UserId.Length <= 8
+                        ? UserId
+                        : UserId.Substring(0, 8));
+                return (string.IsNullOrWhiteSpace(BrokerAuthUrl)
+                    ? name
+                    : name + "  ·  " + LoreConnectionClassifier.BrokerHost(
+                        BrokerAuthUrl)) + account;
+            }
+        }
+    }
+
+    internal enum LoreExternalTokenKind
+    {
+        EntraWorkload,
+        TestBroker
     }
 
     internal sealed class LoreRemoteRepository

@@ -16,7 +16,7 @@ isolating all managed and native code from Unity Players.
 In Unity Package Manager, install:
 
 ```text
-https://github.com/kelo221/lore-unity.git#v0.3.0
+https://github.com/kelo221/lore-unity.git#v0.3.2
 ```
 
 Code using Lore must live in an Editor-only assembly and reference
@@ -39,9 +39,12 @@ Lore currently exposes no pull-request or code-review API. The package uses
 **Compare & Merge** and does not create incompatible pseudo-PR metadata. See
 Lore's [review tooling roadmap](https://epicgames.github.io/lore/roadmap/#web-client-and-code-review-tools).
 
-Profiles store only their name and endpoint in `EditorPrefs`. Credentials stay
-in Lore's credential store. The window never invokes the Lore CLI, changes
-server configuration, or manages the `loreserver` process.
+Profiles store only their name, endpoint, selected account ID, broker endpoint,
+and confirmed browser-login host in `EditorPrefs`. Credentials stay in Lore's
+credential store. Account selection fails closed when multiple users share a
+broker, normal sign-out is account-specific, and broker-wide sign-out is a
+separate confirmed action. The window never invokes the Lore CLI, changes server
+configuration, or manages the `loreserver` process.
 
 The window intentionally has no arbitrary repository selector. Clone operations
 create another working tree, but the window always remains scoped to the Unity

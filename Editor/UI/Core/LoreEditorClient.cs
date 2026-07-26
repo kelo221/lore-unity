@@ -13,19 +13,37 @@ namespace LoreVcs.Unity.Editor.UI
     {
         private static readonly LoreRepositoryMutationQueue MutationQueue =
             new LoreRepositoryMutationQueue();
+        private string selectedBrokerAuthUrl = string.Empty;
+        private string selectedUserId = string.Empty;
+        private string trustedLoginHost = string.Empty;
 
         public event Action<string> ProgressChanged;
 
-        private static LoreGlobalArgs RepositoryGlobals(
+        public void ConfigureAuthentication(
+            string brokerAuthUrl,
+            string userId,
+            string loginHost)
+        {
+            selectedBrokerAuthUrl = brokerAuthUrl?.Trim() ?? string.Empty;
+            selectedUserId = userId?.Trim() ?? string.Empty;
+            trustedLoginHost = loginHost?.Trim() ?? string.Empty;
+        }
+
+        private LoreGlobalArgs RepositoryGlobals(
             string repositoryPath,
             bool remote = false)
         {
             return new LoreGlobalArgs
             {
                 RepositoryPath = repositoryPath ?? string.Empty,
+                Identity = selectedUserId,
                 Remote = remote
             };
         }
+
+        internal string SelectedUserIdForTests => selectedUserId;
+        internal string SelectedBrokerAuthUrlForTests => selectedBrokerAuthUrl;
+        internal string TrustedLoginHostForTests => trustedLoginHost;
 
         private static Task RunMutationAsync(
             string repositoryPath,
@@ -41,7 +59,9 @@ namespace LoreVcs.Unity.Editor.UI
             return MutationQueue.RunNamedAsync(mutationKey, operation);
         }
 
-        private static async Task<T> ConvertErrorsAsync<T>(Func<Task<T>> operation)
+        private static async Task<T> ConvertErrorsAsync<T>(
+            Func<Task<T>> operation,
+            IReadOnlyList<string> secrets = null)
         {
             try
             {
@@ -53,9 +73,18 @@ namespace LoreVcs.Unity.Editor.UI
             }
             catch (Exception exception)
             {
-                throw new LoreOperationException(
+                var message = LoreSecretRedactor.Redact(
                     LoreEditorUtilities.FriendlyError(exception),
-                    exception);
+                    secrets);
+                var safeInner = secrets == null
+                    ? exception
+                    : new InvalidOperationException(
+                        LoreSecretRedactor.Redact(
+                            exception.ToString(),
+                            secrets));
+                throw new LoreOperationException(
+                    message,
+                    safeInner);
             }
         }
 

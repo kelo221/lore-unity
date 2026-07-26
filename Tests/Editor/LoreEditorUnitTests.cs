@@ -194,6 +194,40 @@ namespace LoreVcs.Unity.Editor.Tests
         }
 
         [Test]
+        public void PersistsNonSecretAccountBindingAndClearsItOnEndpointChange()
+        {
+            var settings = new LoreEditorSettings();
+            settings.UpsertProfile(
+                settings.ActiveProfile.Id,
+                "Studio",
+                "lore://source.example:41337");
+            settings.BindAccount(
+                settings.ActiveProfile.Id,
+                "https://broker.example",
+                "entra:tenant:user",
+                "login.example");
+
+            var reloaded = new LoreEditorSettings();
+            Assert.That(
+                reloaded.ActiveProfile.BrokerAuthUrl,
+                Is.EqualTo("https://broker.example"));
+            Assert.That(
+                reloaded.ActiveProfile.SelectedUserId,
+                Is.EqualTo("entra:tenant:user"));
+            Assert.That(
+                reloaded.ActiveProfile.TrustedLoginHost,
+                Is.EqualTo("login.example"));
+
+            reloaded.UpsertProfile(
+                reloaded.ActiveProfile.Id,
+                "Other",
+                "lore://other.example:41337");
+            Assert.That(reloaded.ActiveProfile.BrokerAuthUrl, Is.Empty);
+            Assert.That(reloaded.ActiveProfile.SelectedUserId, Is.Empty);
+            Assert.That(reloaded.ActiveProfile.TrustedLoginHost, Is.Empty);
+        }
+
+        [Test]
         public void RemovingLastProfileKeepsOnboardingDefault()
         {
             var settings = new LoreEditorSettings();
@@ -311,7 +345,9 @@ namespace LoreVcs.Unity.Editor.Tests
                 },
                 string.Empty,
                 "corr-ready-no-identity");
-            Assert.That(readyWithoutIdentity.Authenticated, Is.True);
+            Assert.That(
+                readyWithoutIdentity.State,
+                Is.EqualTo(LoreConnectionState.AccountSelectionRequired));
 
             var readyWithAmbiguousIdentity =
                 LoreConnectionClassifier.Classify(
@@ -324,10 +360,10 @@ namespace LoreVcs.Unity.Editor.Tests
                     true);
             Assert.That(
                 readyWithAmbiguousIdentity.State,
-                Is.EqualTo(LoreConnectionState.Ready));
+                Is.EqualTo(LoreConnectionState.AccountSelectionRequired));
             Assert.That(
                 readyWithAmbiguousIdentity.Message,
-                Does.Contain("ambiguous"));
+                Does.Contain("selection"));
         }
 
         [Test]
@@ -356,15 +392,11 @@ namespace LoreVcs.Unity.Editor.Tests
         }
 
         [Test]
-        public async Task InvalidServerEndpointReturnsUnreachableState()
+        public void InvalidServerEndpointIsRejected()
         {
-            var result = await new LoreEditorClient()
-                .TestConnectionAsync("not a Lore endpoint");
-
-            Assert.That(
-                result.State,
-                Is.EqualTo(LoreConnectionState.Unreachable));
-            Assert.That(result.CorrelationId, Is.Not.Empty);
+            Assert.Throws<ArgumentException>(() =>
+                new LoreEditorClient()
+                    .TestConnectionAsync("not a Lore endpoint"));
         }
 
         [Test]
@@ -442,6 +474,139 @@ namespace LoreVcs.Unity.Editor.Tests
                     "lore://" + domain + ":41337",
                     new[] { first, second }),
                 Is.Null);
+        }
+
+        [Test]
+        public void SelectsExplicitUserWhenTwoAccountsShareBroker()
+        {
+            const string endpoint = "lore://server.studio.example:41337";
+            const string broker = "https://broker.example";
+            var first = new LoreAuthIdentityRecord
+            {
+                AuthUrl = broker,
+                UserId = "user-one",
+                AuthorizedDomains = "*.studio.example"
+            };
+            var second = new LoreAuthIdentityRecord
+            {
+                AuthUrl = broker,
+                UserId = "user-two",
+                AuthorizedDomains = "*.studio.example"
+            };
+
+            Assert.That(
+                LoreEditorClient.FindIdentity(
+                    endpoint,
+                    new[] { first, second },
+                    string.Empty,
+                    broker),
+                Is.Null);
+            Assert.That(
+                LoreEditorClient.FindIdentity(
+                    endpoint,
+                    new[] { first, second },
+                    "user-two",
+                    broker),
+                Is.SameAs(second));
+        }
+
+        [TestCase("file:///tmp/login", (int)LoreBrowserLoginDecision.Reject)]
+        [TestCase("custom://broker.example/login", (int)LoreBrowserLoginDecision.Reject)]
+        [TestCase("http://broker.example/login", (int)LoreBrowserLoginDecision.Reject)]
+        [TestCase("http://127.0.0.1:8080/login", (int)LoreBrowserLoginDecision.ConfirmHost)]
+        [TestCase("https://broker.example/login", (int)LoreBrowserLoginDecision.Open)]
+        [TestCase("https://other.example/login", (int)LoreBrowserLoginDecision.ConfirmHost)]
+        public void ValidatesBrowserLoginUrls(
+            string loginUrl,
+            int expected)
+        {
+            var result = LoreBrowserLoginPolicy.Validate(
+                loginUrl,
+                "broker.example",
+                "https://broker.example");
+            Assert.That(result.Decision, Is.EqualTo(
+                (LoreBrowserLoginDecision)expected));
+        }
+
+        [TestCase("lore://server.example:41337", true)]
+        [TestCase("https://server.example", true)]
+        [TestCase("http://127.0.0.1:41337", true)]
+        [TestCase("http://server.example:41337", false)]
+        [TestCase("file:///tmp/repository", false)]
+        public void EnforcesServerEndpointTransportPolicy(
+            string endpoint,
+            bool expected)
+        {
+            Assert.That(
+                LoreEndpointPolicy.TryValidateServerEndpoint(
+                    endpoint,
+                    out _,
+                    out _),
+                Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void ExternalTokenTypesAreFixedAndNeverUseLoreCredentialType()
+        {
+            Assert.That(
+                LoreEditorClient.TokenTypeFor(
+                    LoreExternalTokenKind.EntraWorkload),
+                Is.EqualTo("entra"));
+            Assert.That(
+                LoreEditorClient.TokenTypeFor(
+                    LoreExternalTokenKind.TestBroker),
+                Is.EqualTo("lore-e2e"));
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                LoreEditorClient.TokenTypeFor((LoreExternalTokenKind)999));
+        }
+
+        [Test]
+        public void ConfiguresExplicitNonSecretAuthenticationContext()
+        {
+            var client = new LoreEditorClient();
+            client.ConfigureAuthentication(
+                "https://broker.example",
+                "entra:tenant:user",
+                "login.example");
+
+            Assert.That(
+                client.SelectedBrokerAuthUrlForTests,
+                Is.EqualTo("https://broker.example"));
+            Assert.That(
+                client.SelectedUserIdForTests,
+                Is.EqualTo("entra:tenant:user"));
+            Assert.That(
+                client.TrustedLoginHostForTests,
+                Is.EqualTo("login.example"));
+        }
+
+        [TestCase(1700000000UL)]
+        [TestCase(1700000000000UL)]
+        [TestCase(1700000000000000UL)]
+        [TestCase(1700000000000000000UL)]
+        public void ConvertsLoreExpiryPrecisionsWithoutOverflow(ulong expires)
+        {
+            Assert.That(
+                LoreEditorClient.ConvertExpiryUtc(expires),
+                Is.Not.EqualTo(DateTime.MinValue));
+            Assert.That(
+                LoreEditorClient.ConvertExpiryUtc(ulong.MaxValue),
+                Is.EqualTo(DateTime.MinValue));
+        }
+
+        [Test]
+        public void RedactsOpaqueTokensJwtBearerAndSensitiveUrlParameters()
+        {
+            const string opaque = "opaque-test-secret";
+            const string jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature";
+            var value = "Bearer " + opaque + " " + jwt +
+                " https://broker/login?code=abc&access_token=def";
+            var redacted = LoreSecretRedactor.Redact(value, new[] { opaque });
+
+            Assert.That(redacted, Does.Not.Contain(opaque));
+            Assert.That(redacted, Does.Not.Contain(jwt));
+            Assert.That(redacted, Does.Not.Contain("code=abc"));
+            Assert.That(redacted, Does.Not.Contain("access_token=def"));
         }
 
         [Test]
@@ -557,6 +722,10 @@ namespace LoreVcs.Unity.Editor.Tests
                 remove { }
             }
 
+            public void ConfigureAuthentication(string b, string u, string h)
+            {
+            }
+
             public Task<LoreRepositoryCreateResult> CreateRepositoryAsync(
                 LoreRepositoryCreateRequest request) =>
                 Task.FromResult(new LoreRepositoryCreateResult
@@ -606,9 +775,13 @@ namespace LoreVcs.Unity.Editor.Tests
             public Task<LoreConnectionResult> LoginWithExternalTokenAsync(
                 string e,
                 string t,
-                string k) =>
+                LoreExternalTokenKind k) =>
                 Task.FromResult(new LoreConnectionResult());
+            public Task<IReadOnlyList<LoreAccountItem>> GetAccountsAsync(string e) =>
+                Task.FromResult<IReadOnlyList<LoreAccountItem>>(
+                    Array.Empty<LoreAccountItem>());
             public Task LogoutAsync(string e) => Done();
+            public Task LogoutAllAsync(string e) => Done();
             public Task<IReadOnlyList<LoreRemoteRepository>> ListRepositoriesAsync(
                 string e) =>
                 Task.FromResult<IReadOnlyList<LoreRemoteRepository>>(
